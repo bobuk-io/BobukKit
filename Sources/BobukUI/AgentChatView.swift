@@ -816,8 +816,9 @@ public struct AgentChatView: View {
     /// A kit font size at the text scale of `.chatTextScale(_:)`.
     private func scaled(_ size: CGFloat) -> CGFloat { size * CGFloat(textScale) }
 
-    /// ↩ in the composer with `.chatSendKey(.return)`: sends; ⇧↩ or ⌥↩ inserts a new line;
-    /// while an input method is composing, ↩ confirms the composition.
+    /// ↩ in the composer: with `.chatSendKey(.return)` sends and ⇧↩ or ⌥↩ inserts a new line;
+    /// with `.commandReturn` ↩ inserts a new line. While an input method is composing, ↩
+    /// confirms the composition.
     private func handleReturn(_ press: KeyPress) -> KeyPress.Result {
         let action = sendKey.returnAction(
             shift: press.modifiers.contains(.shift),
@@ -830,7 +831,7 @@ public struct AgentChatView: View {
         case .system:
             return .ignored
         case .newLine:
-            // The field editor ends editing on ⇧↩ instead of adding a line, so insert it here.
+            // The field editor ends editing on ↩ and ⇧↩ instead of adding a line, so insert it here.
             guard let editor = hostWindow.window?.firstResponder as? NSTextView else { return .ignored }
             editor.insertNewlineIgnoringFieldEditor(nil)
             return .handled

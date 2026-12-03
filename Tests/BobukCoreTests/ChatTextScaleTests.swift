@@ -44,9 +44,11 @@ struct ChatTextScaleTests {
         #expect(key.returnAction(shift: false, option: false, command: false, control: false, composing: true) == .system)
     }
 
-    @Test func commandReturnLeavesReturnToTheTextField() {
+    @Test func commandReturnAddsLineOnReturn() {
         let key = ChatSendKey.commandReturn
-        #expect(key.returnAction(shift: false, option: false, command: false, control: false, composing: false) == .system)
-        #expect(key.returnAction(shift: true, option: false, command: false, control: false, composing: false) == .system)
+        #expect(key.returnAction(shift: false, option: false, command: false, control: false, composing: false) == .newLine)
+        #expect(key.returnAction(shift: true, option: false, command: false, control: false, composing: false) == .newLine)
+        #expect(key.returnAction(shift: false, option: false, command: true, control: false, composing: false) == .system)
+        #expect(key.returnAction(shift: false, option: false, command: false, control: false, composing: true) == .system)
     }
 }

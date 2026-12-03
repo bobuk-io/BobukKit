@@ -36,19 +36,22 @@ public enum ChatSendKey: String, CaseIterable, Codable, Sendable {
     public enum ReturnAction: Equatable, Sendable {
         /// Send the message.
         case send
-        /// Insert a line break at the cursor. The composer inserts it itself: a SwiftUI `TextField`
-        /// does not start a new line on ⇧↩.
+        /// Insert a line break at the cursor. The composer inserts it itself: the field editor of a
+        /// SwiftUI `TextField` ends editing on ↩ and ⇧↩ instead of starting a new line.
         case newLine
-        /// Leave the key to the text field and the window: an input method confirming its text,
-        /// ⌘↩ of the send button, or ↩ as a new line with `.commandReturn`.
+        /// Leave the key to the text field and the window: an input method confirming its text
+        /// or ⌘↩ of the send button.
         case system
     }
 
     /// The action for ↩ pressed with these modifiers; `composing` is true while an input method
     /// has marked text.
     public func returnAction(shift: Bool, option: Bool, command: Bool, control: Bool, composing: Bool) -> ReturnAction {
-        guard self == .return, !composing, !command, !control else { return .system }
-        return shift || option ? .newLine : .send
+        guard !composing, !command, !control else { return .system }
+        switch self {
+        case .commandReturn: return .newLine
+        case .return: return shift || option ? .newLine : .send
+        }
     }
 
     /// The hint shown next to the send button.
