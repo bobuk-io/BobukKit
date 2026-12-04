@@ -816,11 +816,28 @@ public struct AgentChatView: View {
     /// A kit font size at the text scale of `.chatTextScale(_:)`.
     private func scaled(_ size: CGFloat) -> CGFloat { size * CGFloat(textScale) }
 
-    /// ↩ in the composer with `.chatSendKey(.return)`: sends unless ⇧ or ⌥ asks for a new line
-    /// or an input method is composing (then ↩ confirms the composition).
+    /// ↩ in the composer: with `.chatSendKey(.return)` sends and ⇧↩ or ⌥↩ inserts a new line;
+    /// with `.commandReturn` ↩ inserts a new line. While an input method is composing, ↩
+    /// confirms the composition.
     private func handleReturn(_ press: KeyPress) -> KeyPress.Result {
-        guard sendKey == .return, press.modifiers.isDisjoint(with: [.shift, .option, .command, .control]),
-              !KeyEquivalent.isComposing(in: hostWindow.window) else { return .ignored }
+        let action = sendKey.returnAction(
+            shift: press.modifiers.contains(.shift),
+            option: press.modifiers.contains(.option),
+            command: press.modifiers.contains(.command),
+            control: press.modifiers.contains(.control),
+            composing: KeyEquivalent.isComposing(in: hostWindow.window)
+        )
+        switch action {
+        case .system:
+            return .ignored
+        case .newLine:
+            // The field editor ends editing on ↩ and ⇧↩ instead of adding a line, so insert it here.
+            guard let editor = hostWindow.window?.firstResponder as? NSTextView else { return .ignored }
+            editor.insertNewlineIgnoringFieldEditor(nil)
+            return .handled
+        case .send:
+            break
+        }
         switch session.phase {
         case .ready where session.canSend: session.send()
         case .disconnected where session.hasDraftContent && selectedAgentMissingAdapter == nil: session.send()
