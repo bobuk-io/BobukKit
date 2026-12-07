@@ -38,4 +38,22 @@ if "$ROOT/Scripts/sync.sh" --check "$REL" >/dev/null 2>&1; then echo 'Missed rel
 "$ROOT/Scripts/sync.sh" "$REL" >/dev/null
 printf 'x\n' >> "$REL/Scripts/release.sh"
 if "$ROOT/Scripts/sync.sh" --check "$REL" >/dev/null 2>&1; then echo 'Missed entry point drift' >&2; exit 1; fi
+# An app copies the kit by itself from a clone (no sibling checkout): Scripts/update_bobukkit.sh.
+FRESH="$TMP/fresh app"
+mkdir -p "$FRESH"
+cp "$REL/Package.swift" "$REL/release.env" "$FRESH/"
+"$ROOT/Scripts/sync.sh" "$FRESH" >/dev/null
+[[ -x "$FRESH/Scripts/update_bobukkit.sh" ]] || { echo 'No update_bobukkit.sh entry point' >&2; exit 1; }
+KIT_COPY="$TMP/kit"
+mkdir -p "$KIT_COPY"
+(cd "$ROOT" && git ls-files -z --cached --others --exclude-standard | xargs -0 -I{} rsync -aR {} "$KIT_COPY/")
+git -C "$KIT_COPY" init --quiet -b main
+git -C "$KIT_COPY" add -A
+git -C "$KIT_COPY" -c user.name=test -c user.email=test@example.invalid commit --quiet -m kit
+BOBUKKIT_REPO="$KIT_COPY" bash "$FRESH/Scripts/update_bobukkit.sh" --check >/dev/null
+printf '# drift\n' >> "$FRESH/Scripts/release/common.sh"
+if BOBUKKIT_REPO="$KIT_COPY" bash "$FRESH/Scripts/update_bobukkit.sh" --check >/dev/null 2>&1; then
+    echo 'update_bobukkit.sh --check missed drift' >&2; exit 1
+fi
+BOBUKKIT_REPO="$KIT_COPY" bash "$FRESH/Scripts/update_bobukkit.sh" >/dev/null
 printf 'SYNC_TESTS_PASSED\n'
