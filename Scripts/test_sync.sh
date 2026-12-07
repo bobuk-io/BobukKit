@@ -3,6 +3,13 @@ set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/bobukkit-sync-test.XXXXXX")
 trap 'rm -rf "$TMP"' EXIT
+# Git never reads the user's config (no signing, no hooks, no credential helpers).
+export HOME="$TMP/home" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$TMP/gitconfig"
+export GIT_AUTHOR_NAME=Test GIT_AUTHOR_EMAIL=test@example.invalid
+export GIT_COMMITTER_NAME=Test GIT_COMMITTER_EMAIL=test@example.invalid
+unset $(git rev-parse --local-env-vars) GIT_CONFIG_SYSTEM
+mkdir -p "$HOME"
+printf '[init]\n\tdefaultBranch = main\n[commit]\n\tgpgsign = false\n' > "$GIT_CONFIG_GLOBAL"
 APP="$TMP/demo app"
 mkdir -p "$APP"
 printf '// fixture\n' > "$APP/Package.swift"
@@ -49,7 +56,8 @@ mkdir -p "$KIT_COPY"
 (cd "$ROOT" && git ls-files -z --cached --others --exclude-standard | xargs -0 -I{} rsync -aR {} "$KIT_COPY/")
 git -C "$KIT_COPY" init --quiet -b main
 git -C "$KIT_COPY" add -A
-git -C "$KIT_COPY" -c user.name=test -c user.email=test@example.invalid commit --quiet -m kit
+git -C "$KIT_COPY" -c commit.gpgsign=false commit --quiet -m kit
+[[ "$(git -C "$KIT_COPY" log -1 --format=%G?)" == N ]] || { echo "Signed the test commit" >&2; exit 1; }
 BOBUKKIT_REPO="$KIT_COPY" bash "$FRESH/Scripts/update_bobukkit.sh" --check >/dev/null
 printf '# drift\n' >> "$FRESH/Scripts/release/common.sh"
 if BOBUKKIT_REPO="$KIT_COPY" bash "$FRESH/Scripts/update_bobukkit.sh" --check >/dev/null 2>&1; then
