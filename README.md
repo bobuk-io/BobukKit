@@ -57,7 +57,7 @@ recipes, exact API signatures, and known macOS/Swift 6 pitfalls — also vendore
 | Logging | `BobukLog.logger("category")` | BobukCore |
 | Sparkle or Homebrew updates, the brew progress window (asks to `brew trust` the cask when Homebrew refuses it) | `UpdateService.detect(app:makeSparkle:)`, `HomebrewLaunch`, `HomebrewTrust` | BobukUpdates |
 | Test folders, fake executables and `.app` bundles, isolated defaults | `TemporaryDirectory`, `IsolatedDefaults`, `VersionFile` | BobukTestSupport |
-| Signing, notarization, GitHub release, appcast, cask, landing | `ReleaseKit/` (copied to `Scripts/release`) | scripts |
+| Signing, notarization, GitHub release with the appcast, cask, site deploy; version bump with `prepare.sh` | `ReleaseKit/` (copied to `Scripts/release`) | scripts |
 
 ## Rules of the shell
 

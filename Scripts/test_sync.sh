@@ -35,9 +35,12 @@ printf '// fixture\n' > "$REL/Package.swift"
 printf 'APP_NAME=Demo\nBUNDLE_ID=io.bobuk.demo\n' > "$REL/release.env"
 printf 'app owned\n' > "$REL/Scripts/check_bundle.swift"
 printf 'stale\n' > "$REL/Scripts/release/sync_kit.sh"
+printf 'old landing step\n' > "$REL/Scripts/release/landing.sh"
 "$ROOT/Scripts/sync.sh" "$REL" >/dev/null
 [[ -f "$REL/Scripts/release/.bobukkit-release" && -x "$REL/Scripts/release_next.sh" && -f "$REL/Scripts/release/next.sh" ]]
 [[ ! -e "$REL/Scripts/release/sync_kit.sh" ]] || { echo 'Kept a file the kit no longer has' >&2; exit 1; }
+[[ ! -e "$REL/Scripts/release/landing.sh" ]] || { echo 'Kept landing.sh' >&2; exit 1; }
+[[ -x "$REL/Scripts/release/prepare.sh" ]] || { echo 'prepare.sh is not executable in the app copy' >&2; exit 1; }
 [[ "$(cat "$REL/Scripts/check_bundle.swift")" == 'app owned' && -x "$REL/Scripts/package_app.sh" ]] || { echo 'Touched an app file' >&2; exit 1; }
 "$ROOT/Scripts/sync.sh" --check "$REL" >/dev/null
 printf '# drift\n' >> "$REL/Scripts/release/common.sh"
@@ -64,4 +67,6 @@ if BOBUKKIT_REPO="$KIT_COPY" bash "$FRESH/Scripts/update_bobukkit.sh" --check >/
     echo 'update_bobukkit.sh --check missed drift' >&2; exit 1
 fi
 BOBUKKIT_REPO="$KIT_COPY" bash "$FRESH/Scripts/update_bobukkit.sh" >/dev/null
+# The clone keeps git's file modes: prepare.sh stays executable.
+[[ -x "$FRESH/Scripts/release/prepare.sh" ]] || { echo 'prepare.sh lost its mode through update_bobukkit.sh' >&2; exit 1; }
 printf 'SYNC_TESTS_PASSED\n'
