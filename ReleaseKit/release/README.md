@@ -3,9 +3,9 @@
 One release scheme for every native `bobuk-io` app (Ting, Splash Finish, HAScS, lowkey).
 The files in `Scripts/release/` and the six entry points in `Scripts/` are identical in every
 repository. The canonical copy is `BobukKit/ReleaseKit` (`release/` and `entry/`), next to the
-shared Swift package. Change it there, run `ReleaseKit/release/test_kit.sh`, then
-`BobukKit/Scripts/sync.sh` copies it into every app listed in `BobukKit/consumers.txt`, and
-`BobukKit/Scripts/sync.sh --check <app>` finds drift. `.bobukkit-release` marks a managed copy.
+shared Swift package. Change it there, run `ReleaseKit/release/test_kit.sh` and raise the kit's
+`VERSION`; each app then takes the landed kit in its own Ticket with `Scripts/update_bobukkit.sh`,
+and `Scripts/update_bobukkit.sh --check` finds drift. `.bobukkit-release` marks a managed copy.
 Never edit the copy in an app repository.
 
 ## Commands
