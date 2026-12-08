@@ -39,17 +39,20 @@ Nothing in the kit commits, pushes or touches a landing checkout.
 3. **Deploy** («Выложить»): `Scripts/release_next.sh`. It needs no environment: the signing
    identity, the notary profile and the Sparkle tools have defaults (below);
    `Scripts/release/doctor.sh` shows what a release would use. It:
-   1. checks, before the build: no arguments and `GITHUB_REPO`; branch `main`, a clean tree and,
-      after `git fetch`, `HEAD` equal to `origin/main`; `version.env` equal to
-      `VERSION_SWIFT_FILE`; committed, non-empty notes; then the GitHub release of the version
-      (table below); for a build, the version greater than the latest GitHub release, (with
+   1. checks, before the build: no arguments and `GITHUB_REPO`; `version.env` equal to
+      `VERSION_SWIFT_FILE`; a clean tree; `HEAD` equal to the commit of `main` of `GITHUB_REPO`
+      read through GitHub (`gh api repos/<repo>/commits/main`, `check_head_is_github_main` in
+      `common.sh`; no branch name and no `origin` remote are needed, so the detached checkout of
+      a CM Deploy works; a failed read stops the release); committed, non-empty notes; then the
+      GitHub release of the version (table below); for a build, the version greater than the latest GitHub release, (with
       Sparkle) the build number greater than the published feeds, and the signing identity and
       notary profile;
    2. runs `Scripts/release.sh`: the full test suite runs in the background in
       `.build/release-tests` while the universal app builds, is checked and notarized; nothing
       is installed or published unless the tests pass;
-   3. runs `Scripts/publish.sh`: the GitHub release with the archive, the checksums and (with
-      Sparkle) `appcast.xml`; then a read-only check that
+   3. runs `Scripts/publish.sh`: first the same check of `HEAD` against `main` on GitHub, then
+      the GitHub release with the archive, the checksums and (with Sparkle) `appcast.xml`; then
+      a read-only check that
       `https://github.com/<repo>/releases/latest/download/appcast.xml` has the new build; then
       the Homebrew cask.
 4. **Site**: for an app with `LANDING_SLUG`, `release_next.sh` ends with `RELEASE_SITE_DEPLOY`
@@ -68,8 +71,8 @@ same command; the state of the GitHub release decides what is left:
 
 `NOTHING_TO_RELEASE` means the version on `main` is out already, with its cask: a Deploy of an
 app without a new Release Ticket succeeds and changes nothing. A new version needs a Release
-Ticket (`prepare.sh`). The checks of `main`, `origin/main` and the notes still run first, so a
-dirty or unlanded tree still fails. When only the site step failed, run `cm deploy landing`
+Ticket (`prepare.sh`). The checks of a clean tree, `HEAD` equal to `main` on GitHub and the notes
+still run first, so a dirty or unlanded tree still fails. When only the site step failed, run `cm deploy landing`
 again; `release_next.sh` does not deploy the site for a version that is out. Without a local `dist/`, `homebrew.sh` takes the cask's sha256 from the digest of the archive in
 the published release.
 

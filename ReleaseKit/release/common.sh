@@ -79,6 +79,26 @@ read_feed() {
   rm -f "$tmp"
 }
 
+# The commit of branch main of GITHUB_REPO, read through GitHub (read-only): it needs no branch
+# and no remote, so it works in a detached checkout without origin (the checkout of a CM Deploy).
+github_main_sha() {
+  local sha
+  sha=$(gh api "repos/$GITHUB_REPO/commits/main" --jq .sha) || return 1
+  [[ "$sha" =~ ^[0-9a-f]{40}([0-9a-f]{24})?$ ]] || return 1
+  printf '%s\n' "$sha"
+}
+
+# Release only what is on main: HEAD must be the commit of main of GITHUB_REPO on GitHub.
+# Used by next.sh before the build and by publish.sh before the GitHub release.
+check_head_is_github_main() {
+  local head main
+  head=$(git rev-parse HEAD) || die "Cannot read HEAD of $APP_NAME: run the release in its git checkout."
+  main=$(github_main_sha) \
+    || die "Cannot read the main commit of $GITHUB_REPO on GitHub (gh api repos/$GITHUB_REPO/commits/main); check gh auth status and the network."
+  [[ "$head" == "$main" ]] \
+    || die "HEAD ${head:0:12} is not main of $GITHUB_REPO on GitHub (${main:0:12}); release only what the Merge train landed."
+}
+
 # Refuse a version or build that is not newer than what is published: the version must be
 # greater than the latest GitHub release, and (with Sparkle) the build number greater than every
 # build of the site feed and of the feed of the latest GitHub release. A 404 means "nothing yet";

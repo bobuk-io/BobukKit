@@ -20,7 +20,7 @@ if [[ -n "$SPARKLE_ACCOUNT" ]]; then
 fi
 [[ -z "$(git status --porcelain)" ]] || die "Commit changes before publishing."
 COMMIT=$(git rev-parse HEAD)
-[[ "$COMMIT" == "$(git ls-remote origin refs/heads/main | cut -f1)" ]] || die "HEAD is not main on GitHub; release only what is on main."
+check_head_is_github_main
 (cd "$DIST" && shasum -a 256 -c "$CHECKSUMS_FILE")
 
 stage "Check published versions"

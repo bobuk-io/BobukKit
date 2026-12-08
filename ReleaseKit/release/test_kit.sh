@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Offline tests of the release kit: a temporary app tree with a local bare origin, a stub build,
+# Offline tests of the release kit: a temporary app tree in a detached HEAD with no remote (like
+# the checkout of a CM Deploy), main on "GitHub" in $STATE/main_sha, a stub build,
 # publish and cask, and mock gh, curl, cm, security, swift and a tar archive of Sparkle. PATH holds only the mocks and the system folders,
 # so a real cm, npm or gh never runs. They never touch the real repository, GitHub, the tap,
 # the landing site, Keychain or the installed apps.
@@ -35,6 +36,11 @@ cat > "$TMP/bin/gh" <<'MOCK'
 #!/usr/bin/env bash
 set -euo pipefail
 echo "gh $*" >> "$STATE/calls.log"
+# The commit of main on GitHub: $STATE/main_sha; gh_main_fail makes the read fail.
+if [[ "$*" == 'api repos/test-org/demo/commits/main --jq .sha' ]]; then
+  [[ ! -e "$STATE/gh_main_fail" ]] || { echo 'gh: HTTP 502' >&2; exit 1; }
+  cat "$STATE/main_sha"; exit 0
+fi
 [[ ! -e "$STATE/gh_fail" ]] || { echo 'gh: network error' >&2; exit 1; }
 if [[ $# -eq 5 && "$1 $2 $3 $4" == 'api --paginate repos/test-org/demo/releases?per_page=100 --jq' ]]; then
   # releases.json holds the pages of the API; --paginate applies the filter to each page.
@@ -121,7 +127,8 @@ export PATH="$TMP/bin:$TMP/cmbin:$SYSTEM_PATH"
 feed() { printf '<rss><item><sparkle:version>%s</sparkle:version></item></rss>\n' "$1"; }
 cask() { printf 'cask "demo" do\n  version "%s"\n  sha256 "%s"\nend\n' "$1" "$(printf %064d 0)"; }
 
-# A fresh world: Demo 0.7.5 (build 20) with its notes landed on main and pushed. GitHub has the
+# A fresh world: Demo 0.7.5 (build 20) with its notes landed on main; the checkout is a detached
+# HEAD at that commit with no remote, and $STATE/main_sha (main on GitHub) names it. GitHub has the
 # published v0.7.4 (the latest), both feeds have build 19, the tap has the cask of 0.7.4. The
 # sibling ../landing is a sentinel checkout that must stay as it is.
 setup() {
@@ -165,7 +172,9 @@ STUB
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 echo "publish.sh $*" >> "$STATE/calls.log"
-[[ "$(git rev-parse HEAD)" == "$(git ls-remote origin refs/heads/main | cut -f1)" ]] || { echo 'not on main' >&2; exit 1; }
+# The real check of publish.sh, with the helper of common.sh.
+source Scripts/release/common.sh
+check_head_is_github_main
 source version.env
 jq --arg tag "v$MARKETING_VERSION" '[[{tag_name:$tag,draft:false}]] + .' "$STATE/releases.json" > "$STATE/releases.new"
 mv "$STATE/releases.new" "$STATE/releases.json"
@@ -185,10 +194,9 @@ STUB
   echo 'Notes of 0.7.4.' > "$APP/docs/releases/v0.7.4.md"
   echo 'Notes of 0.7.5.' > "$APP/docs/releases/v0.7.5.md"
   printf 'dist/\n.build/\n' > "$APP/.gitignore"
-  "$REAL_GIT" init -q --bare "$APP.git"
   (cd "$APP" && "$REAL_GIT" init -q && "$REAL_GIT" add -A && "$REAL_GIT" commit -qm init \
-    && "$REAL_GIT" remote add origin "$APP.git" && "$REAL_GIT" push -q origin main \
-    && "$REAL_GIT" fetch -q origin)
+    && "$REAL_GIT" checkout -q --detach && "$REAL_GIT" rev-parse HEAD > "$STATE/main_sha")
+  [[ -z "$(cd "$APP" && "$REAL_GIT" remote)" ]] || fail 'the test checkout has a remote'
   "$REAL_GIT" init -q "$LAND" && echo page > "$LAND/page.txt"
   (cd "$LAND" && "$REAL_GIT" add -A && "$REAL_GIT" commit -qm landing)
   LAND_STATE=$(landing_state)
@@ -197,8 +205,8 @@ landing_state() {
   [[ -d "$LAND" ]] || return 0
   (cd "$LAND" && "$REAL_GIT" rev-parse HEAD && "$REAL_GIT" --no-optional-locks status --porcelain -uall --ignored && ls -A)
 }
-# A change landed on main by the Merge train: committed and pushed.
-land() { (cd "$APP" && "$REAL_GIT" add -A && "$REAL_GIT" commit -qm "$1" && "$REAL_GIT" push -q origin main); }
+# A change landed on main by the Merge train: committed, and main on GitHub names it.
+land() { (cd "$APP" && "$REAL_GIT" add -A && "$REAL_GIT" commit -qm "$1" && "$REAL_GIT" rev-parse HEAD > "$STATE/main_sha"); }
 published() { jq --arg tag "$1" '[[{tag_name:$tag,draft:false}]] + .' "$STATE/releases.json" > "$STATE/r" \
   && mv "$STATE/r" "$STATE/releases.json" && echo "$1" > "$STATE/latest"; }
 run() { (cd "$APP" && APP_IDENTITY="${APP_IDENTITY-Developer ID Application: Test}" \
@@ -207,7 +215,7 @@ prep() { (cd "$APP" && bash Scripts/release/prepare.sh "$@" >"$STATE/out" 2>"$ST
 version_is() { grep -qx "MARKETING_VERSION=$1" "$APP/version.env" && grep -qx "BUILD_NUMBER=$2" "$APP/version.env" \
   && grep -q "marketing = \"$1\"" "$APP/Sources/DemoCore/DemoVersion.swift"; }
 snapshot() {
-  SNAP_APP=$(cd "$APP" && "$REAL_GIT" rev-parse HEAD) SNAP_APP_ORIGIN=$("$REAL_GIT" -C "$APP.git" rev-parse main)
+  SNAP_APP=$(cd "$APP" && "$REAL_GIT" rev-parse HEAD) SNAP_APP_ORIGIN=$(cat "$STATE/main_sha")
   SNAP_FILES=$(cat "$APP/version.env" "$APP/Sources/DemoCore/DemoVersion.swift")
 }
 # Nothing was committed or pushed anywhere, and ../landing is as it was.
@@ -215,7 +223,7 @@ no_writes() {
   ! grep -Eq '^git\[[^]]*\] (add|commit|push)( |$)' "$STATE/calls.log" || fail "git wrote: $1"
   [[ "$(landing_state)" == "$LAND_STATE" ]] || fail "../landing changed: $1"
   [[ "$(cd "$APP" && "$REAL_GIT" rev-parse HEAD)" == "$SNAP_APP" ]] || fail "app commit: $1"
-  [[ "$("$REAL_GIT" -C "$APP.git" rev-parse main)" == "$SNAP_APP_ORIGIN" ]] || fail "app push: $1"
+  [[ "$(cat "$STATE/main_sha")" == "$SNAP_APP_ORIGIN" ]] || fail "app push: $1"
 }
 # The run stopped with a message matching $1 before the build and changed nothing.
 stopped() {
@@ -232,7 +240,7 @@ nothing() {
   : > "$STATE/calls.log"
   run || fail "NOTHING_TO_RELEASE did not exit 0: $1"
   grep -qx 'NOTHING_TO_RELEASE v0.7.5' "$STATE/out" || fail "no NOTHING_TO_RELEASE: $1"
-  grep -q '^git\[demo\] fetch' "$STATE/calls.log" || fail "no checks before NOTHING_TO_RELEASE: $1"
+  grep -q '^gh api repos/test-org/demo/commits/main' "$STATE/calls.log" || fail "no checks before NOTHING_TO_RELEASE: $1"
   ! grep -Eq '^(build\.sh|publish\.sh|homebrew|cm )' "$STATE/calls.log" || fail "a step ran: $1"
   ! grep -q 'RELEASE_DONE' "$STATE/out" || fail "RELEASE_DONE with nothing to release: $1"
   [[ "$(cat "$APP/version.env" "$APP/Sources/DemoCore/DemoVersion.swift")" == "$SNAP_FILES" ]] || fail "version changed: $1"
@@ -254,19 +262,26 @@ stopped 'Usage: Scripts/release_next.sh' --dry-run
 [[ ! -s "$STATE/calls.log" ]] || fail 'argument run called a command'
 sed -i '' '/^GITHUB_REPO=/d' "$APP/release.env"
 stopped 'release.env has no GITHUB_REPO'
-(cd "$APP" && "$REAL_GIT" checkout -q release.env && "$REAL_GIT" checkout -q -b other)
-stopped 'Check out branch main'
-(cd "$APP" && "$REAL_GIT" checkout -q main)
+(cd "$APP" && "$REAL_GIT" checkout -q release.env)
 echo x > "$APP/other.txt"
 stopped 'change of other.txt'
 rm "$APP/other.txt"; echo '# x' >> "$APP/version.env"; snapshot
 stopped 'change of version.env'
 
-# HEAD must be origin/main after the fetch: neither ahead nor behind.
+# HEAD must be main of GITHUB_REPO on GitHub: neither ahead nor behind; no branch or remote needed.
 setup; (cd "$APP" && echo local > feature.txt && "$REAL_GIT" add feature.txt && "$REAL_GIT" commit -qm local); snapshot
-stopped 'HEAD of main is not origin/main'
+stopped 'is not main of test-org/demo on GitHub'
 setup; (cd "$APP" && echo landed > feature.txt && land landed && "$REAL_GIT" reset -q --hard HEAD~1); snapshot
-stopped 'HEAD of main is not origin/main'
+stopped 'is not main of test-org/demo on GitHub'
+setup; printf '%040d\n' 7 > "$STATE/main_sha"; snapshot
+stopped 'is not main of test-org/demo on GitHub'
+setup; touch "$STATE/gh_main_fail"; snapshot
+stopped 'Cannot read the main commit of test-org/demo on GitHub'
+setup; echo 'not a sha' > "$STATE/main_sha"; snapshot
+stopped 'Cannot read the main commit of test-org/demo on GitHub'
+# A named branch other than main is fine when its HEAD is main on GitHub.
+setup; (cd "$APP" && "$REAL_GIT" checkout -q -b deploy); snapshot
+run || fail 'a branch at main on GitHub was refused'
 
 # The notes must be committed and not empty; version.env must match the Swift file.
 setup; rm "$APP/docs/releases/v0.7.5.md"; land 'no notes'; snapshot
@@ -297,13 +312,10 @@ setup; published v0.7.5; cask 0.7.5 > "$STATE/cask.rb"; snapshot
 nothing 'cask current'
 setup; published v0.7.5; sed -i '' '/^HOMEBREW_CASK=/d' "$APP/release.env"; land 'no cask'; snapshot
 nothing 'no cask'
-# The checks of main, origin/main and the notes run before NOTHING_TO_RELEASE.
-setup; published v0.7.5; cask 0.7.5 > "$STATE/cask.rb"
-(cd "$APP" && "$REAL_GIT" checkout -q -b other); snapshot
-stopped 'Check out branch main'
+# The checks of main on GitHub and the notes run before NOTHING_TO_RELEASE.
 setup; published v0.7.5; cask 0.7.5 > "$STATE/cask.rb"
 (cd "$APP" && echo local > feature.txt && "$REAL_GIT" add feature.txt && "$REAL_GIT" commit -qm local); snapshot
-stopped 'HEAD of main is not origin/main'
+stopped 'is not main of test-org/demo on GitHub'
 setup; published v0.7.5; cask 0.7.5 > "$STATE/cask.rb"; rm "$APP/docs/releases/v0.7.5.md"; land 'no notes'; snapshot
 stopped 'commit the release notes docs/releases/v0.7.5.md'
 setup; published v0.7.5; touch "$STATE/cask_fail"; snapshot
@@ -314,7 +326,8 @@ setup; snapshot
 run || fail 'good run failed'
 grep -q 'mode build, Demo App 0.7.5 (build 20)' "$STATE/out" || fail 'good run mode'
 version_is 0.7.5 20 || fail 'the run changed the version'
-in_order '^git\[demo\] fetch' '^build\.sh' '^publish\.sh' '^cm deploy landing$'
+in_order '^gh api repos/test-org/demo/commits/main' '^build\.sh' '^publish\.sh' '^gh api repos/test-org/demo/commits/main' '^cm deploy landing$'
+! grep -Eq '^git\[[^]]*\] (fetch|ls-remote|symbolic-ref|remote)( |$)' "$STATE/calls.log" || fail 'a check needed a branch or a remote'
 ! grep -q '^homebrew' "$STATE/calls.log" || fail 'next.sh published the cask besides publish.sh'
 grep -q '^RELEASE_DONE: Demo App 0.7.5 (build 20)$' "$STATE/out" || fail 'done line'
 grep -q 'Stage times:' "$STATE/out" && grep -q ' total$' "$STATE/out" || fail 'no stage times'
@@ -477,13 +490,13 @@ grep -qx 'NOTARY_PROFILE: ting (default)' "$STATE/out" || fail 'doctor notary li
 grep -q '^xcrun notarytool history --keychain-profile ting ' "$STATE/calls.log" || fail 'doctor did not check ting'
 sparkle_line "$TMP/sparkle" SPARKLE_BIN
 no_sparkle_fetch 'SPARKLE_BIN'
-grep -q '  ok    git checkout on main' "$STATE/out" || fail 'doctor main line'
-# Set values; a branch other than main is a note.
-setup; identity 1 "$H1" "$ID1"; (cd "$APP" && "$REAL_GIT" checkout -q -b ticket)
+grep -q '  ok    HEAD is main of test-org/demo on GitHub' "$STATE/out" || fail 'doctor main line'
+# Set values; a HEAD that is not main on GitHub is a note.
+setup; identity 1 "$H1" "$ID1"; (cd "$APP" && "$REAL_GIT" checkout -q -b ticket && "$REAL_GIT" commit -q --allow-empty -m ticket)
 APP_IDENTITY="$ID1" NOTARY_PROFILE=other SPARKLE_BIN="$TMP/sparkle" doc_ready 'set values on a branch'
 grep -qxF "APP_IDENTITY: $ID1 (set)" "$STATE/out" && grep -qx 'NOTARY_PROFILE: other (set)' "$STATE/out" \
   || fail 'doctor set lines'
-grep -q '^  note  git checkout on ticket, not main' "$STATE/out" || fail 'doctor did not note the branch'
+grep -q '^  note  HEAD is not main of test-org/demo on GitHub' "$STATE/out" || fail 'doctor did not note the branch'
 ! grep -q 'FAIL' "$STATE/out" || fail 'doctor failed on a branch'
 # Two identities: a FAIL line with the names, and the rest of the check still runs.
 setup; identity 1 "$H1" "$ID1"; identity 2 "$H2" "$ID2"
