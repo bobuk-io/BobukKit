@@ -2,11 +2,11 @@
 # Release the version that is on main, with one command, no arguments and no environment: the
 # release command of an app's Deploy. It never raises the version and never commits or pushes:
 # a Release Ticket raises it with Scripts/release/prepare.sh and the Merge train lands it on main.
-# First it checks the commit (check_release_commit in common.sh) and the release notes:
+# First it checks a clean tree and the commit (check_release_commit in common.sh; no branch name
+# and no origin remote needed) and the release notes:
 #   - in the Deploy folder of CM (CM_DEPLOY_COMMIT set; a detached HEAD, no origin): HEAD is
-#     CM_DEPLOY_COMMIT, the tree is clean and main on GitHub has the commit (the compare API says
-#     identical or ahead). The branch and origin are never looked at;
-#   - otherwise (a manual run): branch main, a clean tree and HEAD equal to origin/main after a fetch.
+#     CM_DEPLOY_COMMIT and main on GitHub has it (the compare API says identical or ahead);
+#   - otherwise: HEAD equal to the commit of main of GITHUB_REPO read through GitHub.
 # Then the GitHub release of the version decides:
 #   - none: build, sign, notarize and install it (Scripts/release.sh), then publish it
 #     (Scripts/publish.sh). APP_IDENTITY and NOTARY_PROFILE are optional: signing_defaults
