@@ -50,6 +50,12 @@ case "$*" in
     if [[ -f "$STATE/cask.rb" ]]; then jq -n --arg c "$(base64 < "$STATE/cask.rb")" '{sha:"tap-sha",content:$c}'
     else echo '{"status":"404"}'; exit 1; fi ;;
   'api repos/test-org/demo --jq .full_name'|'api repos/bobuk-io/homebrew-tap --jq .full_name') echo ok ;;
+  # Where main of GitHub is against a commit: $STATE/compare is identical, ahead, behind,
+  # diverged or error (a 404 of the API).
+  api\ repos/test-org/demo/compare/*...main\ --jq\ .status)
+    compare=$(cat "$STATE/compare" 2>/dev/null || echo error)
+    if [[ "$compare" == error ]]; then echo '{"message":"Not Found","status":"404"}'; exit 1; fi
+    echo "$compare" ;;
   *) echo "Unexpected gh call: $*" >&2; exit 1 ;;
 esac
 MOCK
@@ -165,7 +171,8 @@ STUB
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 echo "publish.sh $*" >> "$STATE/calls.log"
-[[ "$(git rev-parse HEAD)" == "$(git ls-remote origin refs/heads/main | cut -f1)" ]] || { echo 'not on main' >&2; exit 1; }
+# The same check of the commit as the real publish.sh: main and origin, or CM_DEPLOY_COMMIT.
+(source Scripts/release/common.sh && check_release_commit)
 source version.env
 jq --arg tag "v$MARKETING_VERSION" '[[{tag_name:$tag,draft:false}]] + .' "$STATE/releases.json" > "$STATE/releases.new"
 mv "$STATE/releases.new" "$STATE/releases.json"
@@ -308,6 +315,54 @@ setup; published v0.7.5; cask 0.7.5 > "$STATE/cask.rb"; rm "$APP/docs/releases/v
 stopped 'commit the release notes docs/releases/v0.7.5.md'
 setup; published v0.7.5; touch "$STATE/cask_fail"; snapshot
 stopped 'Cannot read the Homebrew cask'
+
+# --- release_next.sh in the Deploy folder of CM: a detached HEAD at CM_DEPLOY_COMMIT, no origin -
+# The folder the way CM makes it: git init, every branch of the app into refs/remotes/cm/*, a
+# detached checkout of the commit, no origin.
+cm_folder() {
+  DEPLOY="$TMP/w/deploy"
+  rm -rf "$DEPLOY"
+  "$REAL_GIT" init -q "$DEPLOY"
+  (cd "$DEPLOY" && "$REAL_GIT" fetch -q "$APP" '+refs/heads/*:refs/remotes/cm/*' \
+    && "$REAL_GIT" checkout -q -f --detach "$1")
+  ! "$REAL_GIT" -C "$DEPLOY" remote | grep -q . || fail 'the CM folder has a remote'
+}
+cm_run() { (cd "$DEPLOY" && CM_DEPLOY_COMMIT="$1" APP_IDENTITY='Developer ID Application: Test' NOTARY_PROFILE=test \
+  bash Scripts/release/next.sh >"$STATE/out" 2>"$STATE/err"); }
+# Never the branch, never origin.
+cm_no_origin() {
+  ! grep -Eq '^git\[deploy\] (symbolic-ref|fetch|ls-remote)' "$STATE/calls.log" || fail "branch or origin used: $1"
+}
+cm_passes() {
+  : > "$STATE/calls.log"; echo "$2" > "$STATE/compare"
+  cm_run "$1" || fail "CM Deploy refused on $2"
+  grep -q "^gh api repos/test-org/demo/compare/$("$REAL_GIT" -C "$DEPLOY" rev-parse HEAD)...main --jq .status\$" \
+    "$STATE/calls.log" || fail "no compare of the full sha: $2"
+  in_order '^gh api repos/test-org/demo/compare/' '^build\.sh' '^publish\.sh'
+  grep -q '^RELEASE_DONE: Demo App 0.7.5 (build 20)$' "$STATE/out" || fail "CM Deploy not done: $2"
+  cm_no_origin "$2"
+}
+cm_stopped() {
+  : > "$STATE/calls.log"; echo "$3" > "$STATE/compare"
+  if cm_run "$2"; then fail "CM Deploy accepted: $1 ($3)"; fi
+  grep -q -- "$1" "$STATE/err" || fail "no message '$1' ($3): $(cat "$STATE/err")"
+  ! grep -Eq '^(build\.sh|publish\.sh|homebrew|cm )' "$STATE/calls.log" || fail "a step ran: $1 ($3)"
+  cm_no_origin "$1"
+}
+cm_setup() { setup; HEAD1=$("$REAL_GIT" -C "$APP" rev-parse HEAD); cm_folder "$HEAD1"; }
+for compare in identical ahead; do cm_setup; cm_passes "$HEAD1" "$compare"; done
+for compare in behind diverged error; do
+  cm_setup; cm_stopped "Commit ${HEAD1:0:7} is not on main of test-org/demo on GitHub yet" "$HEAD1" "$compare"
+done
+# HEAD must be CM_DEPLOY_COMMIT; a short sha or a ref naming the same commit is fine.
+setup; HEAD1=$("$REAL_GIT" -C "$APP" rev-parse HEAD); echo later > "$APP/later.txt"; land later
+HEAD2=$("$REAL_GIT" -C "$APP" rev-parse HEAD); cm_folder "$HEAD2"
+cm_stopped "HEAD is $HEAD2, not CM_DEPLOY_COMMIT $HEAD1." "$HEAD1" identical
+cm_folder "$HEAD2"; cm_passes "${HEAD2:0:12}" identical
+# A dirty tree refuses.
+cm_folder "$HEAD2"; echo x > "$DEPLOY/other.txt"
+cm_stopped 'change of other.txt' "$HEAD2" identical
+echo 'CM Deploy tests passed.'
 
 # --- release_next.sh: a clean main is released, never raised, committed or pushed -----------
 setup; snapshot
@@ -536,6 +591,20 @@ setup; identity 1 "$H1" "$ID1"; sed -i '' -E '/^SPARKLE_/d' "$APP/release.env"
 doc_ready 'no Sparkle'
 ! grep -q '^Sparkle tools' "$STATE/out" || fail 'doctor printed a Sparkle line without SPARKLE_ACCOUNT'
 no_sparkle_fetch 'no SPARKLE_ACCOUNT'
+# With CM_DEPLOY_COMMIT in the Deploy folder: the commit check is a check, a failure a problem.
+cm_setup; identity 1 "$H1" "$ID1"
+cm_doc() { (cd "$DEPLOY" && CM_DEPLOY_COMMIT="$HEAD1" SPARKLE_BIN="$TMP/sparkle" PATH="$TMP/docbin:$NO_CM_PATH" \
+  bash Scripts/release/doctor.sh >"$STATE/out" 2>"$STATE/err"); }
+echo identical > "$STATE/compare"; : > "$STATE/calls.log"
+cm_doc || fail 'CM doctor failed on identical'
+grep -q '^DOCTOR: ready$' "$STATE/out" || fail 'CM doctor not ready on identical'
+grep -q "^  ok    commit ${HEAD1:0:7} (CM_DEPLOY_COMMIT) is on main of test-org/demo" "$STATE/out" || fail 'CM doctor ok line'
+! grep -q 'git checkout on' "$STATE/out" || fail 'CM doctor printed the branch note'
+cm_no_origin 'CM doctor'
+echo behind > "$STATE/compare"
+if cm_doc; then fail 'CM doctor accepted behind'; fi
+grep -q "^  FAIL  commit ${HEAD1:0:7} (CM_DEPLOY_COMMIT) is on main of test-org/demo" "$STATE/out" || fail 'CM doctor FAIL line'
+grep -q '^DOCTOR: 1 problem(s)$' "$STATE/out" || fail 'CM doctor problem count'
 echo 'doctor tests passed.'
 
 [[ "$("$REAL_GIT" -C "$SENTINEL" rev-parse HEAD)" == "$SENTINEL_HEAD" \

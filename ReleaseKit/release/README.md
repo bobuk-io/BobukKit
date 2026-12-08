@@ -39,8 +39,9 @@ Nothing in the kit commits, pushes or touches a landing checkout.
 3. **Deploy** («Выложить»): `Scripts/release_next.sh`. It needs no environment: the signing
    identity, the notary profile and the Sparkle tools have defaults (below);
    `Scripts/release/doctor.sh` shows what a release would use. It:
-   1. checks, before the build: no arguments and `GITHUB_REPO`; branch `main`, a clean tree and,
-      after `git fetch`, `HEAD` equal to `origin/main`; `version.env` equal to
+   1. checks, before the build: no arguments and `GITHUB_REPO`; the commit (below: branch
+      `main`, a clean tree and `HEAD` equal to `origin/main`, or in the Deploy folder of CM
+      `CM_DEPLOY_COMMIT` on `main` of GitHub); `version.env` equal to
       `VERSION_SWIFT_FILE`; committed, non-empty notes; then the GitHub release of the version
       (table below); for a build, the version greater than the latest GitHub release, (with
       Sparkle) the build number greater than the published feeds, and the signing identity and
@@ -68,10 +69,27 @@ same command; the state of the GitHub release decides what is left:
 
 `NOTHING_TO_RELEASE` means the version on `main` is out already, with its cask: a Deploy of an
 app without a new Release Ticket succeeds and changes nothing. A new version needs a Release
-Ticket (`prepare.sh`). The checks of `main`, `origin/main` and the notes still run first, so a
+Ticket (`prepare.sh`). The checks of the commit and the notes still run first, so a
 dirty or unlanded tree still fails. When only the site step failed, run `cm deploy landing`
 again; `release_next.sh` does not deploy the site for a version that is out. Without a local `dist/`, `homebrew.sh` takes the cask's sha256 from the digest of the archive in
 the published release.
+
+## The commit: manual run or the Deploy folder of CM
+
+`check_release_commit` (`common.sh`) checks the commit a release is made from; `release_next.sh`,
+`publish.sh` and `doctor.sh` use it. It is read-only.
+
+- **Deploy folder of CM** (`CM_DEPLOY_COMMIT` set). CM makes the folder with `git init`,
+  `git fetch <app> '+refs/heads/*:refs/remotes/cm/*'` and `git checkout -f --detach <sha>`: a
+  detached `HEAD` and no `origin`. The check: `HEAD` is `CM_DEPLOY_COMMIT` (any name of the same
+  commit), the tree is clean, and `gh api repos/<repo>/compare/<commit>...main` says `identical`
+  or `ahead`, so `main` on GitHub has the commit. `behind`, `diverged` or any API error (a 404 of
+  an unknown commit) refuses: "Commit <sha> is not on main of <repo> on GitHub yet; deploy only
+  what the Merge train landed." It never looks at the branch and never touches `origin`. The
+  GitHub release targets `HEAD`. `doctor.sh` runs the same check and counts a failure as a problem.
+- **Manual run** (no `CM_DEPLOY_COMMIT`): branch `main`, a clean tree and, after
+  `git fetch origin`, `HEAD` equal to `origin/main`. `doctor.sh` only notes a branch other than
+  `main`.
 
 ## Defaults: signing and Sparkle
 

@@ -110,6 +110,39 @@ check_unpublished() {
   ((BUILD_NUMBER > published)) || die "BUILD_NUMBER=$BUILD_NUMBER must be greater than the published $published."
 }
 
+# The commit that a release is made from (read-only; release_next.sh, publish.sh and doctor.sh).
+# With CM_DEPLOY_COMMIT (the Deploy folder of CM: a detached HEAD and no origin): HEAD is that
+# commit, the tree is clean, and main of GITHUB_REPO on GitHub has it (compare <commit>...main is
+# identical or ahead); behind, diverged or any API error refuses. It never checks the branch and
+# never touches origin. Without CM_DEPLOY_COMMIT: branch main, a clean tree and, after
+# `git fetch origin`, HEAD equal to origin/main.
+check_release_commit() {
+  local line head commit status
+  if [[ -n "${CM_DEPLOY_COMMIT:-}" ]]; then
+    head=$(git rev-parse HEAD) || die "Cannot read HEAD of $APP_NAME."
+    commit=$(git rev-parse --verify -q "$CM_DEPLOY_COMMIT^{commit}") \
+      || die "CM_DEPLOY_COMMIT $CM_DEPLOY_COMMIT is not a commit of $APP_NAME."
+    [[ "$head" == "$commit" ]] || die "HEAD is $head, not CM_DEPLOY_COMMIT $commit."
+  else
+    [[ "$(git symbolic-ref --short -q HEAD || true)" == main ]] || die "Check out branch main of $APP_NAME."
+  fi
+  while IFS= read -r line; do
+    [[ -n "$line" ]] || continue
+    die "Commit or remove the change of ${line:3} in $APP_NAME first."
+  done < <(git status --porcelain=v1 -uall)
+  if [[ -n "${CM_DEPLOY_COMMIT:-}" ]]; then
+    status=$(gh api "repos/$GITHUB_REPO/compare/$commit...main" --jq .status 2>/dev/null) || status=""
+    case "$status" in
+      identical|ahead) ;;
+      *) die "Commit ${commit:0:7} is not on main of $GITHUB_REPO on GitHub yet; deploy only what the Merge train landed." ;;
+    esac
+  else
+    git fetch --quiet origin || die "Cannot fetch origin."
+    [[ "$(git rev-parse HEAD)" == "$(git rev-parse origin/main)" ]] \
+      || die "HEAD of main is not origin/main; release only what the Merge train landed."
+  fi
+}
+
 # The signing defaults of release_next.sh, release.sh and doctor.sh. APP_IDENTITY and
 # NOTARY_PROFILE from the environment or release.env always win. Otherwise APP_IDENTITY is the
 # only 'Developer ID Application' identity of `security find-identity -v -p codesigning` (lines

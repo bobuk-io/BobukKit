@@ -38,13 +38,16 @@ export EVENTS="$TMP/events" LANDING="$TMP/no-landing" TEST_TMP="$TMP" RELEASE_SI
 export RELEASE_FEED_WAIT=0 RELEASE_FEED_INTERVAL=0
 export TEST_SHA=$(shasum -a 256 "$APP/dist/Demo-1.2.3-universal.zip" | cut -d ' ' -f1)
 unset RELEASE_T0 RELEASE_TIMING
+# NO_ORIGIN=1 is the Deploy folder of CM: a detached HEAD and no origin.
 cat > "$TMP/bin/git" <<'MOCK'
 #!/bin/sh
 echo "git $*" >> "$TEST_TMP/git.log"
 case "$1" in
   status) exit 0 ;;
   rev-parse) echo test-head ;;
-  ls-remote) printf 'test-head\trefs/heads/main\n' ;;
+  symbolic-ref) [ -n "$NO_ORIGIN" ] && exit 1; echo main ;;
+  fetch) [ -n "$NO_ORIGIN" ] && exit 128; exit 0 ;;
+  ls-remote) [ -n "$NO_ORIGIN" ] && exit 128; printf 'test-head\trefs/heads/main\n' ;;
   *) exit 1 ;;
 esac
 MOCK
@@ -53,6 +56,7 @@ cat > "$TMP/bin/gh" <<'MOCK'
 set -euo pipefail
 case "$*" in
   'release view v1.2.3 --repo test-org/demo') exit 1 ;;
+  'api repos/test-org/demo/compare/test-head...main --jq .status') echo "${COMPARE:-identical}" ;;
   'api repos/test-org/demo/releases/latest')
     if [[ -n "${LATEST:-v1.2.2}" && "${LATEST:-v1.2.2}" != none ]]; then jq -n --arg t "${LATEST:-v1.2.2}" '{tag_name:$t}'
     else echo '{"status":"404"}'; exit 1; fi ;;
@@ -100,6 +104,22 @@ rm -f "$EVENTS" "$TMP/request.json"
 GITHUB_APPCAST=0 SITE_STATUS=404 LATEST=none publish || fail 'first release with no site feed'
 grep -q '/dist/appcast.xml' "$TMP/create.args" || fail 'GITHUB_APPCAST=0 dropped appcast.xml'
 rm -f "$EVENTS" "$TMP/request.json"
+
+# The Deploy folder of CM: no origin (fetch and ls-remote fail), CM_DEPLOY_COMMIT on main of
+# GitHub publishes, with --target HEAD; a commit behind main refuses before anything is created.
+: > "$TMP/git.log"
+NO_ORIGIN=1 CM_DEPLOY_COMMIT=test-head COMPARE=identical publish || fail 'CM Deploy publish'
+[[ "$(cat "$EVENTS")" == $'draft\npublish\ncask' ]] || fail "CM order: $(cat "$EVENTS")"
+grep -q -- '--target test-head ' "$TMP/create.args" || fail "CM target: $(cat "$TMP/create.args")"
+! grep -Eq '^git (symbolic-ref|fetch|ls-remote)' "$TMP/git.log" || fail "CM used the branch or origin: $(cat "$TMP/git.log")"
+rm -f "$EVENTS" "$TMP/request.json"
+if NO_ORIGIN=1 CM_DEPLOY_COMMIT=test-head COMPARE=behind publish; then fail 'CM Deploy accepted behind'; fi
+grep -q 'Commit test-he is not on main of test-org/demo on GitHub yet' "$TMP/out" || fail 'CM behind message'
+[[ ! -e "$EVENTS" ]] || fail "CM behind created a release: $(cat "$EVENTS")"
+# Without CM_DEPLOY_COMMIT and without origin: refused as before.
+if NO_ORIGIN=1 publish; then fail 'manual publish accepted no origin'; fi
+grep -q 'Check out branch main' "$TMP/out" || fail 'manual no-origin message'
+[[ ! -e "$EVENTS" ]] || fail 'manual no-origin created a release'
 
 # Refusals never update the cask. GITHUB_AFTER=18: the published release does not serve the new
 # build at releases/latest/download/appcast.xml, so the check after publishing fails.
