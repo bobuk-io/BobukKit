@@ -3,9 +3,11 @@ name = "cm/spruce-setup"
 author = "CM"
 created = "2026-12-16T18:20:47Z"
 base = "b6d3baf8c71cd35ed5e92df8468229b4640ba6d6"
-status = "open"
+status = "merged"
 head = "79fe968eb85b0eade74a0de6dfa381cb585866ab"
 ready_head = "79fe968eb85b0eade74a0de6dfa381cb585866ab"
+merged_as = "a09c48bb0b89348cd7cac067438658c258d4da7d"
+merged_by = "CM"
 external_id = "r201#01"
 
 [[revisions]]
