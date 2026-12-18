@@ -3,9 +3,11 @@ name = "cm/chatta115-01"
 author = "CM"
 created = "2026-12-18T22:36:47Z"
 base = "a09c48bb0b89348cd7cac067438658c258d4da7d"
-status = "open"
-head = "a09c48bb0b89348cd7cac067438658c258d4da7d"
+status = "merged"
+head = "e0309252d075e8c8b6a9b37c799d131e6a2a57a1"
 ready_head = "e0309252d075e8c8b6a9b37c799d131e6a2a57a1"
+merged_as = "e67a996e50bc62808ba034c65c095db2b6ceee27"
+merged_by = "CM <cm@localhost>"
 external_id = "chatta115#01"
 
 [[revisions]]
