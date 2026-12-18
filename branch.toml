@@ -5,4 +5,12 @@ created = "2026-12-18T22:36:47Z"
 base = "a09c48bb0b89348cd7cac067438658c258d4da7d"
 status = "open"
 head = "a09c48bb0b89348cd7cac067438658c258d4da7d"
+ready_head = "e0309252d075e8c8b6a9b37c799d131e6a2a57a1"
 external_id = "chatta115#01"
+
+[[revisions]]
+n = 1
+head = "e0309252d075e8c8b6a9b37c799d131e6a2a57a1"
+base = "a09c48bb0b89348cd7cac067438658c258d4da7d"
+time = "2026-12-18T22:44:55Z"
+desc = "6127c12d01ec902f"
