@@ -1,0 +1,8 @@
+format = 1
+name = "cm/kitsession-01"
+author = "CM"
+created = "2026-12-19T20:26:54Z"
+base = "e67a996e50bc62808ba034c65c095db2b6ceee27"
+status = "open"
+head = "e67a996e50bc62808ba034c65c095db2b6ceee27"
+external_id = "kitsession#01"
