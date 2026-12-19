@@ -267,7 +267,37 @@ Useful picker helpers:
 - `FuzzyMatcher.filter(items, matching: query, texts: { [$0.title, $0.alias] })` for ranked filtering.
 - `QuietButtonStyle(palette: palette, prominent: false, height: 28)` for compact bordered or accent buttons.
 - `GlyphButton(.close, label: "Dismiss", help: "Dismiss", palette: palette) { ... }` for inline icon actions.
-- `ToastController(theme: .shared)` for transient top-of-screen messages.
+- `ToastController(theme: .shared)` for transient top-of-screen messages (recipe below).
+
+### Toasts (`ToastController` + `ToastKind`)
+
+```swift
+let toast = ToastController(theme: .shared)  // mark: AnyView(...) puts the app's logo first
+toast.show("Copied")                                        // confirmation: 3 s
+toast.show("Copied, not pasted: \(reason)", kind: .warning)  // 6 s
+toast.show("Could not open the event.", kind: .error)       // 6 s
+toast.show("Saved", duration: 1.5)                           // explicit duration wins
+toast.hide()                                                 // clears the stack, cancels timers
+```
+
+- `show(_ message: String, kind: ToastKind = .confirmation, duration: TimeInterval? = nil)`
+  returns `ToastStack.Admission` (`@discardableResult`): `.added(entry, evicted:)` or `.dropped`.
+- **The timer waits for the user.** A toast stays until the first new pointer movement, click
+  or key press in any app after it appeared; only then its duration starts, once (later input
+  never extends it). Input is read by polling `CGEventSource.secondsSinceLastEventType`
+  (`.hidSystemState`, `ToastInput.eventTypes`) every 0.2 s while a toast waits: no event tap, no
+  Accessibility or Input Monitoring prompt, and the app's own synthetic key presses do not count.
+- **Up to three stack**, newest at the bottom, each with its own deadline. A full stack drops its
+  oldest confirmation; when all three are warnings or errors, the incoming toast is dropped.
+- The stack is a `.hud` `BobukPanel`: click-through, nonactivating, never key, 80 pt below the top
+  of the visible area of the screen under the pointer (`ToastController.topInset`); it shrinks
+  in place as toasts expire. `entries` lists what is on screen.
+- Pick the kind by meaning, not by length: `.confirmation` for success, `.warning` for partial
+  success, `.error` for failure. Warnings and errors get an accent border and a "Warning:" /
+  "Error:" VoiceOver prefix.
+- Pure rules (`ToastKind.defaultDuration`, `ToastStack.push/noteInput/expire/nextCheck`) live in
+  BobukCore and take times as plain seconds; test an app's own toast logic with them.
+  `ToastStackView(entries:palette:mark:)` draws the stack for offline renders.
 
 ---
 
