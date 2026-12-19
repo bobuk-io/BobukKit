@@ -14,13 +14,15 @@ struct ToastLifetimeTests {
 
     @Test func explicitDurationWinsAndInvalidOnesFallBack() throws {
         var stack = ToastStack()
-        guard case .added(let a, nil) = stack.push("a", duration: 1.5, at: 0),
-              case .added(let b, nil) = stack.push("b", kind: .error, duration: 0, at: 0),
-              case .added(let c, nil) = stack.push("c", kind: .warning, duration: .nan, at: 0)
+        guard case .added(let a, _) = stack.push("a", duration: 1.5, at: 0),
+              case .added(let b, _) = stack.push("b", kind: .error, duration: 0, at: 0),
+              case .added(let c, _) = stack.push("c", kind: .warning, duration: .nan, at: 0),
+              case .added(let d, _) = stack.push("d", kind: .warning, at: 0)
         else { Issue.record("not added"); return }
         #expect(a.duration == 1.5)
         #expect(b.duration == 6)
         #expect(c.duration == 6)
+        #expect(d.duration == 6)
     }
 
     @Test func toastWaitsIndefinitelyUntilNewInput() {
@@ -85,9 +87,9 @@ struct ToastLifetimeTests {
         stack.push("old", at: 1)
         stack.push("newer", at: 2)
         let admission = stack.push("incoming", kind: .warning, at: 3)
-        guard case .added(let entry, let evicted) = admission else { Issue.record("dropped"); return }
+        guard case .added(let entry, let removed) = admission else { Issue.record("dropped"); return }
         #expect(entry.message == "incoming")
-        #expect(evicted?.message == "old")
+        #expect(removed.map(\.message) == ["old"])
         #expect(stack.entries.map(\.message) == ["error", "newer", "incoming"])
     }
 
@@ -103,7 +105,8 @@ struct ToastLifetimeTests {
         stack.noteInput(at: 5)
         #expect(stack.expire(at: 7).map(\.message) == ["w"])
         #expect(stack.entries.map(\.message) == ["e1", "e2"])
-        guard case .added(_, nil) = stack.push("fits", at: 12) else { Issue.record("not added"); return }
+        guard case .added(_, let removed) = stack.push("fits", at: 12) else { Issue.record("not added"); return }
+        #expect(removed.isEmpty)
         #expect(stack.entries.count == 3)
     }
 
@@ -111,10 +114,49 @@ struct ToastLifetimeTests {
         var stack = ToastStack(capacity: 0)
         #expect(stack.capacity == 1)
         stack.push("a", at: 0)
-        guard case .added(_, let evicted) = stack.push("b", at: 1) else { Issue.record("dropped"); return }
-        #expect(evicted?.message == "a")
+        guard case .added(_, let removed) = stack.push("b", at: 1) else { Issue.record("dropped"); return }
+        #expect(removed.map(\.message) == ["a"])
         stack.removeAll()
         #expect(stack.isEmpty)
         #expect(!stack.isWaitingForInput)
+    }
+
+    @Test func persistentToastStaysUntilReplacedAndNeverWaits() {
+        var stack = ToastStack()
+        stack.push("done", at: 0)
+        stack.push("Running Backup", duration: nil, at: 1)
+        #expect(stack.entries.map(\.isPersistent) == [false, true])
+        #expect(stack.entries.map(\.isWaitingForInput) == [true, false])
+        stack.noteInput(at: 2)
+        #expect(stack.entries[1].deadline == nil)
+        #expect(stack.expire(at: 1_000_000).map(\.message) == ["done"])
+        #expect(!stack.isWaitingForInput)
+        #expect(stack.nextCheck(after: 1_000_000, pollInterval: 0.2) == nil)
+        // The next toast replaces it, whatever its kind or duration.
+        guard case .added(let entry, let removed) = stack.push("Backup finished", at: 1_000_001)
+        else { Issue.record("dropped"); return }
+        #expect(removed.map(\.message) == ["Running Backup"])
+        #expect(stack.entries == [entry])
+    }
+
+    @Test func replacingAPersistentToastFreesItsPlace() {
+        var stack = ToastStack()
+        stack.push("e1", kind: .error, at: 0)
+        stack.push("e2", kind: .error, at: 1)
+        stack.push("Running", duration: nil, at: 2)
+        guard case .added(_, let removed) = stack.push("e3", kind: .error, at: 3) else { Issue.record("dropped"); return }
+        #expect(removed.map(\.message) == ["Running"])
+        #expect(stack.entries.map(\.message) == ["e1", "e2", "e3"])
+        // Full of errors: the incoming is dropped.
+        #expect(stack.push("Running again", duration: nil, at: 4) == .dropped)
+    }
+
+    @Test func removeTakesOneToastById() {
+        var stack = ToastStack()
+        stack.push("a", at: 0)
+        stack.push("b", at: 0)
+        #expect(stack.remove(id: 1)?.message == "a")
+        #expect(stack.remove(id: 1) == nil)
+        #expect(stack.entries.map(\.message) == ["b"])
     }
 }
