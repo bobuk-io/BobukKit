@@ -72,11 +72,17 @@ import Testing
         }
     }
 
-    /// The center of the `index`th capsule in window coordinates.
-    private func center(of index: Int, in panel: NSWindow) throws -> CGPoint {
+    /// The center of a toast's capsule in its window's coordinates.
+    private func center(in panel: NSWindow) throws -> CGPoint {
         let host = try #require(panel.contentView as? ToastHostView)
-        let rect = host.convert(host.capsuleRects[index], to: nil)
+        let rect = host.convert(host.capsuleRect, to: nil)
         return CGPoint(x: rect.midX, y: rect.midY)
+    }
+
+    /// A toast's capsule in screen coordinates.
+    private func capsule(of panel: NSWindow) throws -> CGRect {
+        let host = try #require(panel.contentView as? ToastHostView)
+        return panel.convertToScreen(host.convert(host.capsuleRect, to: nil))
     }
 
     // MARK: Lifetime
@@ -191,20 +197,23 @@ import Testing
         #expect(world.presented == 5)
     }
 
-    @Test func hideCancelsPendingWorkAndClearsTheStack() {
+    @Test func hideCancelsPendingWorkAndClearsTheStack() throws {
         let world = FakeToastWorld()
         let toast = make(world)
         toast.show("one")
         toast.show("two", kind: .error, onClick: {})
+        let panels = toast.windows
+        #expect(panels.count == 2)
         world.input(at: 1001)
         world.advance(to: 1001.2)
         #expect(toast.hasPendingWork)
         toast.hide()
         #expect(toast.entries.isEmpty)
+        #expect(toast.windows.isEmpty)
         #expect(!toast.hasPendingWork)
         #expect(world.pending.isEmpty)
-        #expect(toast.window?.isVisible != true)
-        #expect(toast.window?.ignoresMouseEvents == true)
+        #expect(panels.allSatisfy { !$0.isVisible && $0.ignoresMouseEvents })
+        #expect(panels.allSatisfy { ($0.contentView as? ToastHostView)?.onClick == nil })
         // A new toast after hide starts fresh and waits for new input.
         world.advance(to: 1100)
         toast.show("three")
@@ -219,39 +228,44 @@ import Testing
         world.area = CGRect(x: 1440, y: 0, width: 1920, height: 1055)
         let toast = make(world)
         toast.show("First")
-        let panel = try #require(toast.window)
-        let one = panel.frame
-        #expect(abs(one.maxY - (world.area.maxY - ToastController.topInset)) < 0.5)
-        #expect(abs(one.midX - world.area.midX) <= 1)
-        #expect(world.area.contains(one))
+        let first = try capsule(of: try #require(toast.windows.first))
+        // Where the single-panel toast always stood: 80 pt + the 12 pt margin below the top.
+        #expect(abs(first.maxY - (world.area.maxY - ToastController.topInset - ToastMetrics.margin)) < 0.5)
+        #expect(abs(first.midX - world.area.midX) <= 1)
+        #expect(world.area.contains(try #require(toast.windows.first).frame))
 
         toast.show("A longer second message", kind: .warning)
         toast.show("Third")
-        let three = panel.frame
-        #expect(three.height > one.height * 2)
-        #expect(abs(three.maxY - one.maxY) < 0.5)
-        // Newest at the bottom, capsules apart by the spacing (flipped host: y grows downwards).
-        let rects = try #require(panel.contentView as? ToastHostView).capsuleRects
-        #expect(rects.count == 3)
-        #expect(rects[0].minY < rects[1].minY && rects[1].minY < rects[2].minY)
-        #expect(abs(rects[1].minY - rects[0].maxY - ToastMetrics.spacing) < 0.5)
+        let panels = toast.windows
+        #expect(panels.count == 3)
+        let capsules = try panels.map { try capsule(of: $0) }
+        // Oldest at the top, newest at the bottom, the spacing between capsules, the top kept.
+        #expect(abs(capsules[0].maxY - first.maxY) < 0.5)
+        #expect(abs(capsules[0].minY - capsules[1].maxY - ToastMetrics.spacing) < 0.5)
+        #expect(abs(capsules[1].minY - capsules[2].maxY - ToastMetrics.spacing) < 0.5)
+        #expect(capsules.allSatisfy { abs($0.midX - world.area.midX) <= 1 })
+        // Neighbouring panels touch but never overlap, so no panel covers another toast.
+        #expect(abs(panels[0].frame.minY - panels[1].frame.maxY) < 0.5)
+        #expect(abs(panels[1].frame.minY - panels[2].frame.maxY) < 0.5)
+        #expect(!panels[0].frame.intersection(panels[1].frame).height.isNormal)
 
-        // Expiry shrinks the stack and keeps its top edge.
+        // Expiry moves the survivor up into the first place.
         world.input(at: 1001)
         world.advance(to: 1004.5)
         #expect(toast.entries.map(\.message) == ["A longer second message"])
-        #expect(panel.frame.height < three.height)
-        #expect(abs(panel.frame.maxY - one.maxY) < 0.5)
+        #expect(toast.windows == [panels[1]])
+        #expect(!panels[0].isVisible && !panels[2].isVisible)
+        #expect(abs(try capsule(of: panels[1]).maxY - first.maxY) < 0.5)
     }
 
     @Test func panelIsAClickThroughNonactivatingHUD() throws {
         let world = FakeToastWorld()
         let toast = make(world)
         toast.show("Saved")
-        let panel = try #require(toast.window)
+        let panel = try #require(toast.windows.first)
         #expect(panel.kind == .hud)
         #expect(panel.ignoresMouseEvents)
-        #expect(panel.contentView?.hitTest(try center(of: 0, in: panel)) == nil)
+        #expect(panel.contentView?.hitTest(try center(in: panel)) == nil)
         #expect(!panel.canBecomeKey)
         #expect(!panel.canBecomeMain)
         #expect(panel.styleMask.contains(.nonactivatingPanel))
@@ -259,6 +273,24 @@ import Testing
         #expect(panel.collectionBehavior.contains(.canJoinAllSpaces))
         #expect(panel.collectionBehavior.contains(.fullScreenAuxiliary))
         #expect(!panel.isVisible)
+    }
+
+    /// The window server sends a click to the topmost window that does not ignore the mouse, so a
+    /// plain toast must have its own click-through panel even next to a clickable one.
+    @Test func plainToastStaysClickThroughNextToAClickableOne() throws {
+        let world = FakeToastWorld()
+        let toast = make(world)
+        toast.show("Copied")
+        toast.show("Backup finished", indicator: .success, onClick: {})
+        toast.show("Saved")
+        let panels = toast.windows
+        #expect(panels.map(\.ignoresMouseEvents) == [true, false, true])
+        #expect(Set(panels.map(ObjectIdentifier.init)).count == 3)
+        // The clickable panel ends half a spacing beyond its capsule: it covers no other capsule.
+        let clickable = panels[1].frame
+        for plain in [panels[0], panels[2]] {
+            #expect(!clickable.intersection(try capsule(of: plain)).height.isNormal)
+        }
     }
 
     // MARK: Clicks
@@ -269,17 +301,19 @@ import Testing
         var clicks: [String] = []
         toast.show("Copied")
         toast.show("Backup finished", indicator: .success, onClick: { clicks.append("backup") })
-        let panel = try #require(toast.window)
+        let plain = toast.windows[0]
+        let panel = toast.windows[1]
+        #expect(plain.ignoresMouseEvents)
         #expect(!panel.ignoresMouseEvents)
         #expect(panel.contentView?.acceptsFirstMouse(for: nil) == true)
-        // The plain capsule above lets clicks through.
-        #expect(panel.contentView?.hitTest(try center(of: 0, in: panel)) == nil)
-        click(panel, at: try center(of: 0, in: panel))
+        #expect(plain.contentView?.hitTest(try center(in: plain)) == nil)
+        click(plain, at: try center(in: plain))
         #expect(clicks.isEmpty)
-        click(panel, at: try center(of: 1, in: panel))
+        click(panel, at: try center(in: panel))
         #expect(clicks == ["backup"])
         #expect(toast.entries.map(\.message) == ["Copied"])
-        #expect(panel.ignoresMouseEvents)
+        #expect(toast.windows == [plain])
+        #expect(panel.ignoresMouseEvents && !panel.isVisible)
         #expect(!panel.isKeyWindow && !panel.isMainWindow)
         #expect(NSApp.keyWindow !== panel)
         toast.hide()
@@ -290,12 +324,12 @@ import Testing
         let toast = make(world)
         var clicks = 0
         toast.show("Running Backup", duration: nil, onClick: { clicks += 1 })
-        let panel = try #require(toast.window)
+        let panel = try #require(toast.windows.first)
         click(panel, at: CGPoint(x: 2, y: 2))
         #expect(clicks == 0)
         #expect(toast.entries.count == 1)
         // The capsule itself does take the click: the margin test is not vacuous.
-        click(panel, at: try center(of: 0, in: panel))
+        click(panel, at: try center(in: panel))
         #expect(clicks == 1)
         #expect(toast.entries.isEmpty)
     }
@@ -305,8 +339,8 @@ import Testing
         let toast = make(world)
         var clicks = 0
         toast.show("Done", onClick: { clicks += 1 })
-        let panel = try #require(toast.window)
-        let point = try center(of: 0, in: panel)
+        let panel = try #require(toast.windows.first)
+        let point = try center(in: panel)
         world.input(at: 1001)
         world.advance(to: 1005)
         #expect(toast.entries.isEmpty)

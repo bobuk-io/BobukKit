@@ -272,8 +272,10 @@ Useful picker helpers:
 ### Toasts (`ToastController` + `ToastKind`)
 
 Capsules near the top of the screen: the app's mark, an optional status indicator and up to two
-lines of text. Up to three stack, newest at the bottom. The panel is a `BobukPanel(.hud)`: it never
-activates the app and never becomes key or main.
+lines of text. Up to three stack, newest at the bottom. Each toast is its own `BobukPanel(.hud)`:
+it never activates the app and never becomes key or main, and a plain toast ignores the mouse even
+when a clickable one stands next to it (the window server gives a click to the topmost window that
+takes the mouse, whatever its `hitTest` says).
 
 ```swift
 let toast = ToastController(theme: theme)  // mark: AnyView(...) puts the app's logo first
@@ -309,8 +311,10 @@ toast.hide()   // clears the whole stack, cancels the timers and drops the click
 - The stack stands 80 pt below the top of the visible area of the screen under the pointer
   (`ToastController.topInset`), with `ToastMetrics.spacing` between capsules, and shrinks in place
   as toasts expire. `entries` lists what is on screen.
-- `onClick` takes the first click even though the app is not active; clicks in the transparent
-  margin around a capsule, or on a plain capsule of the same stack, pass through. That toast hides
+- `onClick` takes the first click even though the app is not active. Clicks on a plain capsule of
+  the same stack pass through to the window below. A clickable toast's panel is its capsule plus a
+  thin transparent margin (12 pt at the sides, half the spacing above and below, never over another
+  capsule): a click there misses the action and does not reach the window below. That toast hides
   before the action runs; the others stay.
 - Indicators: `.progress` (spinning accent arc, still with Reduce Motion), `.success` (accent check),
   `.failure` (red cross). `ToastCapsule(message:kind:indicator:palette:mark:)` renders the same

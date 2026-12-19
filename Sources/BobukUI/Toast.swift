@@ -23,7 +23,8 @@ public enum ToastIndicator: Equatable, Sendable {
 public enum ToastMetrics {
     /// Side of the indicator square.
     public static let indicatorSize: CGFloat = 14
-    /// Transparent margin around the capsule inside the panel (room for the border's antialiasing).
+    /// Transparent margin around the capsule in `ToastCapsule` (room for the border's antialiasing);
+    /// a toast's panel keeps it at the sides and half the spacing above and below.
     public static let margin: CGFloat = 12
     /// Gap between stacked capsules.
     public static let spacing: CGFloat = 6
@@ -76,8 +77,8 @@ struct ToastEnvironment {
     /// How often a waiting toast checks for the user's input.
     public static let pollInterval: TimeInterval = 0.2
 
-    private var panel: BobukPanel?
-    private var host: ToastHostView?
+    /// One panel per toast, so a plain toast stays click-through next to a clickable one.
+    private var panels: [ToastEntry.ID: BobukPanel] = [:]
     private var stack: ToastStack
     private var indicators: [ToastEntry.ID: ToastIndicator] = [:]
     private var actions: [ToastEntry.ID: @MainActor () -> Void] = [:]
@@ -107,11 +108,11 @@ struct ToastEnvironment {
         self.stack = ToastStack(capacity: capacity)
     }
 
-    public var isVisible: Bool { panel?.isVisible == true }
+    public var isVisible: Bool { panels.values.contains { $0.isVisible } }
     /// The toasts on screen, oldest first (the newest stands at the bottom).
     public var entries: [ToastEntry] { stack.entries }
-    /// The panel of the stack; nil before the first `show`.
-    var window: BobukPanel? { panel }
+    /// The panels of the toasts on screen, oldest (top) first.
+    var windows: [BobukPanel] { stack.entries.compactMap { panels[$0.id] } }
     /// True while a check of the input or a deadline is scheduled.
     var hasPendingWork: Bool { cancelPending != nil }
 
@@ -158,7 +159,7 @@ struct ToastEnvironment {
             actions[entry.id] = onClick
             area = environment.screenArea() ?? area
             render()
-            if let panel { environment.present(panel) }
+            if let panel = panels[entry.id] { environment.present(panel) }
         }
         scheduleCheck(now: now)
         return admission
@@ -188,130 +189,123 @@ struct ToastEnvironment {
         cancelPending = environment.schedule(wait) { [weak self] in self?.check() }
     }
 
-    /// Lays the stack out in the panel, its top edge `topInset` below the top of `area`; orders the
-    /// panel out when the stack is empty.
+    /// Lays the stack out: one panel per toast, oldest at the top, the first capsule's top edge
+    /// `topInset` + the margin below the top of `area`. Panels of gone toasts leave the screen.
     private func render() {
         let live = Set(stack.entries.map(\.id))
         indicators = indicators.filter { live.contains($0.key) }
         actions = actions.filter { live.contains($0.key) }
-        guard !stack.isEmpty else {
-            host?.update([])
-            panel?.ignoresMouseEvents = true
-            panel?.orderOut(nil)
-            return
+        for (id, panel) in panels where !live.contains(id) {
+            (panel.contentView as? ToastHostView)?.onClick = nil
+            panel.ignoresMouseEvents = true
+            panel.orderOut(nil)
+            panels[id] = nil
         }
-        let panel = self.panel ?? BobukPanel(contentRect: .zero, kind: .hud)
-        self.panel = panel
-        if let theme { panel.appearance = theme.chromeAppearance }
+        guard !stack.isEmpty else { return }
         let palette = theme?.pickerPalette ?? staticPalette
-        let host = self.host ?? ToastHostView()
-        self.host = host
-        if panel.contentView !== host { panel.contentView = host }
-        host.update(stack.entries.map { entry in
+        var rows: [(panel: BobukPanel, size: NSSize)] = []
+        for entry in stack.entries {
+            let panel = panels[entry.id] ?? BobukPanel(contentRect: .zero, kind: .hud)
+            panels[entry.id] = panel
+            if let theme { panel.appearance = theme.chromeAppearance }
             let clicked: (() -> Void)? = actions[entry.id] == nil ? nil : { [weak self] in self?.click(entry.id) }
-            return ToastHostView.Row(
-                id: entry.id,
-                capsule: ToastCapsule(message: entry.message, kind: entry.kind, indicator: indicators[entry.id],
-                                      palette: palette, mark: mark, onClick: clicked),
-                onClick: clicked)
-        })
-        panel.ignoresMouseEvents = !host.isClickable
-        let size = host.fittingSize
-        if let area {
-            panel.setFrame(PanelPlacement.frame(size: size, in: area, anchor: .top(inset: Self.topInset), margin: 0),
-                           display: true)
-        } else {
-            panel.setContentSize(size)
+            let capsule = ToastCapsule(message: entry.message, kind: entry.kind, indicator: indicators[entry.id],
+                                       palette: palette, mark: mark, onClick: clicked)
+            let host: ToastHostView
+            if let existing = panel.contentView as? ToastHostView {
+                host = existing
+                host.capsule = capsule
+            } else {
+                host = ToastHostView(capsule: capsule)
+                panel.contentView = host
+            }
+            host.onClick = clicked
+            // Only a clickable toast takes the mouse; a plain one is click-through, whatever stands near it.
+            panel.ignoresMouseEvents = clicked == nil
+            rows.append((panel, host.fittingSize))
         }
+        let frames = ToastHostView.stackFrames(sizes: rows.map(\.size), in: area, topInset: Self.topInset)
+        for (row, frame) in zip(rows, frames) { row.panel.setFrame(frame, display: true) }
     }
 }
 
-/// The content view of the toast panel: one capsule per toast, oldest at the top, and the first
-/// click inside a clickable capsule (the panel is never key, so `acceptsFirstMouse` matters).
+/// The content view of one toast's panel: draws its capsule and, when the toast is clickable,
+/// takes the first click inside it (the panel is never key, so `acceptsFirstMouse` matters).
+/// The panel is the capsule plus the horizontal margin and half the stack spacing above and
+/// below, so panels of neighbouring toasts touch but never overlap.
 final class ToastHostView: NSView {
-    struct Row {
-        let id: Int
-        let capsule: ToastCapsule
-        let onClick: (() -> Void)?
+    var onClick: (() -> Void)?
+    private let hosting: NSHostingView<ToastCapsule>
+    private var pressed = false
+
+    /// The transparent margin cut from the top and the bottom of the capsule's view.
+    static let verticalTrim = ToastMetrics.margin - ToastMetrics.spacing / 2
+
+    init(capsule: ToastCapsule) {
+        hosting = NSHostingView(rootView: capsule)
+        super.init(frame: .zero)
+        addSubview(hosting)
+        setFrameSize(fittingSize)
     }
 
-    private struct Item {
-        let id: Int
-        let hosting: NSHostingView<ToastCapsule>
-        var onClick: (() -> Void)?
-    }
+    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
 
-    private var items: [Item] = []
-    private var pressedID: Int?
-
-    override var isFlipped: Bool { true }
-
-    /// Replaces the rows, reusing the hosting view of a toast that stays.
-    func update(_ rows: [Row]) {
-        var previous = Dictionary(uniqueKeysWithValues: items.map { ($0.id, $0.hosting) })
-        items = rows.map { row in
-            let hosting = previous.removeValue(forKey: row.id) ?? NSHostingView(rootView: row.capsule)
-            hosting.rootView = row.capsule
-            if hosting.superview !== self { addSubview(hosting) }
-            return Item(id: row.id, hosting: hosting, onClick: row.onClick)
-        }
-        previous.values.forEach { $0.removeFromSuperview() }
-        if let pressedID, !items.contains(where: { $0.id == pressedID && $0.onClick != nil }) { self.pressedID = nil }
-        layoutRows()
-    }
-
-    var isClickable: Bool { items.contains { $0.onClick != nil } }
-
-    override var fittingSize: NSSize { layoutSize(items.map { $0.hosting.fittingSize }) }
-
-    /// The capsule of each toast without its transparent margin, oldest first.
-    var capsuleRects: [CGRect] {
-        items.map { $0.hosting.frame.insetBy(dx: ToastMetrics.margin, dy: ToastMetrics.margin) }
-    }
-
-    private func layoutSize(_ sizes: [CGSize]) -> NSSize {
-        guard !sizes.isEmpty else { return .zero }
-        let overlap = 2 * ToastMetrics.margin - ToastMetrics.spacing
-        return NSSize(width: sizes.map(\.width).max() ?? 0,
-                      height: sizes.map(\.height).reduce(0, +) - overlap * CGFloat(sizes.count - 1))
-    }
-
-    private func layoutRows() {
-        let sizes = items.map { $0.hosting.fittingSize }
-        let total = layoutSize(sizes)
-        setFrameSize(total)
-        var y: CGFloat = 0
-        for (item, size) in zip(items, sizes) {
-            item.hosting.frame = CGRect(x: ((total.width - size.width) / 2).rounded(), y: y,
-                                        width: size.width, height: size.height)
-            y += size.height - 2 * ToastMetrics.margin + ToastMetrics.spacing
+    var capsule: ToastCapsule {
+        get { hosting.rootView }
+        set {
+            hosting.rootView = newValue
+            setFrameSize(fittingSize)
+            layoutHosting()
         }
     }
 
-    override func resizeSubviews(withOldSize oldSize: NSSize) { layoutRows() }
+    override var fittingSize: NSSize {
+        let size = hosting.fittingSize
+        return NSSize(width: size.width, height: max(0, size.height - 2 * Self.verticalTrim))
+    }
 
-    private func clickableID(at point: CGPoint) -> Int? {
-        for (item, rect) in zip(items, capsuleRects) where item.onClick != nil && rect.contains(point) {
-            return item.id
+    /// The capsule without its transparent margin.
+    var capsuleRect: CGRect {
+        bounds.insetBy(dx: ToastMetrics.margin, dy: ToastMetrics.margin - Self.verticalTrim)
+    }
+
+    override func resizeSubviews(withOldSize oldSize: NSSize) { layoutHosting() }
+
+    private func layoutHosting() {
+        hosting.frame = bounds.insetBy(dx: 0, dy: -Self.verticalTrim)
+    }
+
+    /// Frames of the stacked panels of `sizes` (oldest first), centered, the first capsule where a
+    /// single toast's capsule stands: `topInset` + margin below the top of `area`.
+    static func stackFrames(sizes: [NSSize], in area: CGRect?, topInset: CGFloat) -> [CGRect] {
+        guard !sizes.isEmpty else { return [] }
+        let total = NSSize(width: sizes.map(\.width).max() ?? 0,
+                           height: sizes.map(\.height).reduce(0, +) + 2 * verticalTrim)
+        let stack = area.map { PanelPlacement.frame(size: total, in: $0, anchor: .top(inset: topInset), margin: 0) }
+            ?? CGRect(origin: .zero, size: total)
+        var top = stack.maxY - verticalTrim
+        return sizes.map { size in
+            defer { top -= size.height }
+            return CGRect(x: (stack.midX - size.width / 2).rounded(), y: top - size.height,
+                          width: size.width, height: size.height)
         }
-        return nil
     }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
-        guard let superview else { return nil }
-        return clickableID(at: convert(point, from: superview)) == nil ? nil : self
+        guard onClick != nil, let superview else { return nil }
+        return capsuleRect.contains(convert(point, from: superview)) ? self : nil
     }
 
     override func mouseDown(with event: NSEvent) {
-        pressedID = clickableID(at: convert(event.locationInWindow, from: nil))
+        pressed = onClick != nil && capsuleRect.contains(convert(event.locationInWindow, from: nil))
     }
 
     override func mouseUp(with event: NSEvent) {
-        defer { pressedID = nil }
-        guard let pressedID, clickableID(at: convert(event.locationInWindow, from: nil)) == pressedID else { return }
-        items.first { $0.id == pressedID }?.onClick?()
+        defer { pressed = false }
+        guard pressed, capsuleRect.contains(convert(event.locationInWindow, from: nil)) else { return }
+        onClick?()
     }
 }
 
