@@ -17,6 +17,9 @@ public struct ChildProcessRequest: Sendable {
     public var environment: [String: String]
     /// Keep the caller's session while creating a separate child process group.
     /// Use only when the caller already runs in an isolated session without a controlling terminal.
+    /// In the caller's terminal session the child group is a background group: an interactive
+    /// program in it may stop on SIGTTIN or SIGTTOU until the time limit. Leave this `false`
+    /// (a new session for each child) unless the caller is such an isolated supervisor.
     public var inheritSession = false
     public var workingDirectory: String
     public var stdin: Data
@@ -33,8 +36,7 @@ public struct ChildProcessRequest: Sendable {
     public init(executable: String, arguments: [String] = [], environment: [String: String] = [:],
                 workingDirectory: String = "/", stdin: Data = Data(), timeLimit: TimeInterval,
                 outputLimit: Int = ChildProcessRequest.defaultOutputLimit,
-                stdinSource: ChildProcessStdinSource? = nil,
-                onStdout: (@Sendable (Data) -> Void)? = nil) {
+                stdinSource: ChildProcessStdinSource? = nil, onStdout: (@Sendable (Data) -> Void)? = nil) {
         self.executable = executable
         self.arguments = arguments
         self.environment = environment
