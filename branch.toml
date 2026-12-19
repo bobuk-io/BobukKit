@@ -5,4 +5,12 @@ created = "2026-12-19T20:51:33Z"
 base = "b25a281045f03c5016a41e71dc6440dfc0c02710"
 status = "open"
 head = "b25a281045f03c5016a41e71dc6440dfc0c02710"
+ready_head = "c4eaf1c4435bf69ea95e1fb69c5801a7ad66396d"
 external_id = "kitsession#02"
+
+[[revisions]]
+n = 1
+head = "c4eaf1c4435bf69ea95e1fb69c5801a7ad66396d"
+base = "b25a281045f03c5016a41e71dc6440dfc0c02710"
+time = "2026-12-19T20:52:55Z"
+desc = "20d061579745cd74"
