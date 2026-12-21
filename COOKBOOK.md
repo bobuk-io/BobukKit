@@ -266,6 +266,7 @@ Useful picker helpers:
 - `PickerSelection.move(selected, by: 1, count: results.count, allowsEmpty: false)` for ↑/↓ wrap-safe movement.
 - `FuzzyMatcher.filter(items, matching: query, texts: { [$0.title, $0.alias] })` for ranked filtering.
 - `QuietButtonStyle(palette: palette, prominent: false, height: 28)` for compact bordered or accent buttons.
+- `.disclosureGroupStyle(.fullRow)` on a `DisclosureGroup`: a click anywhere in the header row opens and closes it. The automatic macOS style reacts only to the chevron. The theme settings use it for `More colors`.
 - `GlyphButton(.close, label: "Dismiss", help: "Dismiss", palette: palette) { ... }` for inline icon actions.
 - `ToastController(theme: .shared)` for transient top-of-screen messages (see below).
 
