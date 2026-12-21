@@ -1,0 +1,8 @@
+format = 1
+name = "gh/pr-6"
+author = "CM"
+created = "2026-12-21T23:04:31Z"
+base = "bcc232d300d6ebab232b37585dd82d2148b03a54"
+status = "open"
+head = "4d26825a6058e93f07b1eac3e616edabac484e32"
+external_id = "bobuk-io/BobukKit#6"
