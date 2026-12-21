@@ -1,14 +1,26 @@
 import SwiftUI
 
 /// A disclosure whose whole header row opens and closes it. The automatic macOS style reacts only to
-/// a click on the chevron.
+/// a click on the chevron. With Reduce Motion on, the group opens and closes without animation.
 public struct FullRowDisclosureStyle: DisclosureGroupStyle {
     public init() {}
 
     public func makeBody(configuration: Configuration) -> some View {
+        FullRowDisclosure(configuration: configuration)
+    }
+}
+
+/// A view of its own, so that it follows the Reduce Motion setting while it is on screen.
+private struct FullRowDisclosure: View {
+    let configuration: DisclosureGroupStyleConfiguration
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Button {
-                withAnimation(.easeInOut(duration: 0.15)) { configuration.isExpanded.toggle() }
+                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.15)) {
+                    configuration.isExpanded.toggle()
+                }
             } label: {
                 HStack(spacing: 4) {
                     Image(systemName: "chevron.right")
