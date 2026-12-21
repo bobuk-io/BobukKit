@@ -3,9 +3,11 @@ name = "cm/fullrow6-01"
 author = "CM"
 created = "2026-12-21T23:37:57Z"
 base = "bcc232d300d6ebab232b37585dd82d2148b03a54"
-status = "open"
-head = "bcc232d300d6ebab232b37585dd82d2148b03a54"
+status = "merged"
+head = "0f8f0350bfece32dcc02539ccc1808f4c814cbf5"
 ready_head = "0f8f0350bfece32dcc02539ccc1808f4c814cbf5"
+merged_as = "39eebd8b943c6273a853742f87ba564decbfd313"
+merged_by = "CM <cm@localhost>"
 external_id = "fullrow6#01"
 
 [[revisions]]
