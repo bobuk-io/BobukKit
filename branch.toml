@@ -16,3 +16,12 @@ head = "2c2d6866deacd68a890fd7035ed41854555c07e2"
 base = "e67a996e50bc62808ba034c65c095db2b6ceee27"
 time = "2026-12-19T20:30:03Z"
 desc = "6ac030c92df1ea47"
+
+[pr]
+host = "github.com"
+repo = "bobuk-io/BobukKit"
+number = 5
+url = "https://github.com/bobuk-io/BobukKit/pull/5"
+author = "Dimentium"
+head_repo = "Dimentium/BobukKit"
+head_branch = "pr/inherit-process-session"
