@@ -1,0 +1,56 @@
+format = 1
+host = "github.com"
+repo = "bobuk-io/BobukKit"
+number = 5
+url = "https://github.com/bobuk-io/BobukKit/pull/5"
+author = "Dimentium"
+title = "Let an isolated supervisor keep child process groups in its session"
+state = "closed"
+base = "main"
+head_branch = "pr/inherit-process-session"
+head_sha = "eaa235ecdc42e6f2db81988b4e5609161f1ac3ff"
+head_repo = "Dimentium/BobukKit"
+created = "2026-12-19T08:57:19Z"
+synced = "2026-12-21T17:08:53Z"
+body = """
+A supervisor may need to run independent jobs in a session it already owns. If it crashes, its parent can still find the remaining jobs by session ID after the system reparents them. Creating a new session for every job prevents that cleanup.
+
+This change adds an opt-in property to `ChildProcessRequest`. The existing initializer and the default behavior stay unchanged.
+
+```swift
+var request = ChildProcessRequest(executable: executable, timeLimit: 30)
+request.inheritSession = true
+let outcome = await ChildProcess.run(request)
+```
+
+The child inherits the caller's session and leads a new process group. Timeouts and cancellation still target that group independently. Use this option only from a supervisor already isolated from its controlling terminal. Its parent handles crash cleanup. Programs that explicitly create their own sessions can escape that cleanup.
+
+## Verification
+
+- The regression test exercises cancellation and timeout with and without session inheritance. The leader and its child ignore SIGTERM. After escalation, both PIDs and the group return `ESRCH`, while a neighboring group remains alive.
+- A separate type check verified the original initializer as a function reference.
+- All 195 tests passed (193 Swift Testing, 2 XCTest). The sync tests passed and the offline gallery rendered 21 images.
+- A downstream regression test kills a supervisor and immediately starts a replacement. With 0.18.0 the previous job was still alive when the replacement started. With the change, the old job was gone when its replacement reported its PID.
+"""
+
+[[comment]]
+id = 7875213069
+author = "bobuk"
+author_type = "User"
+time = "2026-12-19T21:42:26Z"
+updated = "2026-12-19T21:42:26Z"
+body = "Merged in b25a281, thanks @Dimentium."
+url = "https://github.com/bobuk-io/BobukKit/pull/5#issuecomment-7875213069"
+
+[[event]]
+id = "39978334890"
+kind = "closed"
+actor = "bobuk"
+time = "2026-12-19T21:42:27Z"
+detail = ""
+
+[[commit]]
+sha = "eaa235ecdc42e6f2db81988b4e5609161f1ac3ff"
+name = "Dimentium"
+email = "dk@lemd.cc"
+title = "Allow isolated supervisors to keep child groups in their own session"
