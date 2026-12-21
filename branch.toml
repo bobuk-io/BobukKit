@@ -6,3 +6,12 @@ base = "bcc232d300d6ebab232b37585dd82d2148b03a54"
 status = "open"
 head = "4d26825a6058e93f07b1eac3e616edabac484e32"
 external_id = "bobuk-io/BobukKit#6"
+
+[pr]
+host = "github.com"
+repo = "bobuk-io/BobukKit"
+number = 6
+url = "https://github.com/bobuk-io/BobukKit/pull/6"
+author = "Guria"
+head_repo = "Guria/BobukKit"
+head_branch = "fix/more-colors-row-click"
