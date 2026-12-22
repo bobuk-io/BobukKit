@@ -270,6 +270,24 @@ Useful picker helpers:
 - `GlyphButton(.close, label: "Dismiss", help: "Dismiss", palette: palette) { ... }` for inline icon actions.
 - `ToastController(theme: .shared)` for transient top-of-screen messages (see below).
 
+### Icons from data (`IconSource` + `IconView`)
+
+For a row whose icon comes from a script, a config file or JSON. Parsing is pure (BobukCore); the
+picture loads off the main thread when the view appears, so use it in a `LazyVStack` or `List`.
+
+```swift
+import BobukCore
+import BobukUI
+
+// "app:com.apple.mail", "file:/Applications/Mail.app", "base64:iVBORw0…", "🌐" or "globe"
+let icon = IconSource(text) ?? .placeholder   // a bad icon must not stop the list
+IconView(icon, size: 28)
+```
+
+- `file:` shows the Finder icon of the path, never the content of the file. `base64:` takes PNG or
+  JPEG, up to 64 KB of text. Web addresses are refused: showing text must not make a request.
+- A missing app or file and an unknown SF Symbol show a neutral sign of the same size.
+
 ### Toasts (`ToastController` + `ToastKind`)
 
 Capsules near the top of the screen: the app's mark, an optional status indicator and up to two
