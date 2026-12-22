@@ -27,6 +27,7 @@ recipes, exact API signatures, and known macOS/Swift 6 pitfalls — also vendore
 | Line icons (close, terminate Q, back, download, lock, reload, plus, check, settings…) | `Glyph`, `GlyphView` (AppKit), `GlyphImage` (SwiftUI) | BobukUI |
 | An icon action inside content (dismiss a card, remove a row) | `GlyphButton` (SwiftUI; square or `width:height:glyphSize:hoverFill:`, separate `help:`) | BobukUI |
 | An icon that comes from data as one string: `app:<bundle id>`, `file:<path>`, `base64:<PNG or JPEG>`, an emoji or an SF Symbol name | `IconSource(text) ?? .placeholder`, `IconView(source, size:)`, `IconStore` (background loading, bounded cache) | BobukCore / BobukUI |
+| Markdown: parse it, show it in a text view with aligned tables, links and `![name](app:…)` icons | `MarkdownText.parse(_:options:)` (`.output`, `.chat`), `MarkdownRenderer`, `NSTextStorage.loadIcons()`, `textWithIconNames(in:)`, `MarkdownLinkAction.follow` | BobukCore / BobukUI |
 | Picker rows, badges, search field, shortcut hints (+ optional Settings gear), panel frame | `PickerRow`, `PickerBadge`, `PickerSearchField`, `ShortcutFooter(..., onSettings:)`, `.pickerPanel` (SwiftUI), `PickerSurfaceView` (AppKit panels); text size: `\.panelTextScale`, `.scaledFont(size:)` | BobukUI |
 | Light/dark colors from hex, the shared amber palette | `NSColor.dynamic(light:dark:)`, `BobukColors`, `PickerPalette.bobukAmber` | BobukUI |
 | App-wide Light/Dark/System setting | `AppearanceChoice` (`apply()`, `stored(in:key:)`) | BobukUI |

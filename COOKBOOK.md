@@ -288,6 +288,28 @@ IconView(icon, size: 28)
   JPEG, up to 64 KB of text. Web addresses are refused: showing text must not make a request.
 - A missing app or file and an unknown SF Symbol show a neutral sign of the same size.
 
+### Markdown (`MarkdownText` + `MarkdownRenderer`)
+
+One parser for output panels and chats. `MarkdownText` is pure (BobukCore); a chat reply is
+`ChatAssistantReply`, which reads it with `.chat`. For a text view:
+
+```swift
+let renderer = MarkdownRenderer(bodySize: 13, ink: .labelColor, muted: .secondaryLabelColor)
+textView.textStorage?.setAttributedString(renderer.render(markdown))
+textView.textStorage?.loadIcons()             // icons appear when loaded; the layout stays
+
+// copy(_:) of the text view: an icon is one attachment character
+storage.textWithIconNames(in: textView.selectedRange())
+// textView(_:clickedOnLink:at:): never opens a file, only shows it in Finder
+MarkdownLinkAction.follow(url)
+```
+
+- `![Mail](app:com.apple.mail)`, `![](<file:/Applications/Google Chrome.app>)`, `![](base64:…)` and
+  `![](globe)` are icons as high as the line (`IconSource`). `![](https://…)` is never loaded.
+- `.output` keeps program output literal where it can. `.chat` adds `~~strikethrough~~`, bare
+  addresses and entities, shows only the name of a link it refuses, and has no `---` headings, as
+  those flicker while a reply streams in.
+
 ### Toasts (`ToastController` + `ToastKind`)
 
 Capsules near the top of the screen: the app's mark, an optional status indicator and up to two
