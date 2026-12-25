@@ -57,6 +57,27 @@ revision() { bash "$APP/Scripts/release/dependency.sh" revision "$APP"; }
 commit() { git -C "$APP" add -A; git -C "$APP" commit -q --allow-empty -m "$1"; }
 clean() { [[ -z "$(git -C "$APP" status --porcelain)" ]]; }
 others() { jq -c '.pins[] | select(.identity != "bobukkit")' "$APP/Package.resolved"; }
+# A commit on the branch old-kit of $KIT like the kits before 0.26.0: no dependency.sh, and a sync.sh
+# that vendors every app. Prints the revision; main stays where it is.
+kit_without_pins() {
+    local work="$TMP/old-kit"
+    git clone -q "$KIT" "$work"
+    git -C "$work" checkout -q -b old-kit
+    git -C "$work" rm -q ReleaseKit/release/dependency.sh
+    echo 0.0.0-old > "$work/VERSION"
+    cat > "$work/Scripts/sync.sh" <<'OLD'
+#!/usr/bin/env bash
+set -euo pipefail
+echo "$*" >> "$STATE/old_sync"
+[[ "$1" != --check ]] || exit 0
+rm -f "$1/Scripts/release/dependency.sh"
+mkdir -p "$1/Vendor/BobukKit"
+cp "$(dirname "$0")/../VERSION" "$1/Vendor/BobukKit/"
+OLD
+    git -C "$work" commit -q -a -m 'old kit'
+    git -C "$work" push -q origin old-kit
+    git -C "$work" rev-parse HEAD
+}
 fetches() { grep -c '^fetch git clone --quiet --no-checkout' "$STATE/calls.log" || true; }
 # The Swift package, Scripts/release and the entry points are all of the same revision.
 all_of() {
@@ -163,9 +184,37 @@ section_failures() {
     refuses 'refusing an older or rewritten kit' update; kept 'an older main'
     git -C "$KIT" reset -q --hard "$B"
     # Another repository or ref, a dirty or old checkout of the kit.
-    BOBUKKIT_REPO="$KIT" refuses 'takes the kit only from https://github.com/bobuk-io/BobukKit.git' update; kept BOBUKKIT_REPO
-    refuses 'follows only main' update "$A"; kept 'another ref'
+    # They are refused before any fetch, so no sync.sh of an older kit runs.
+    local before_sync old_kit
+    before_sync=$(git -C "$KIT" rev-parse HEAD) old_kit=$(kit_without_pins)
+    : > "$STATE/calls.log"
+    for ref in "$old_kit" old-kit "$A" main; do
+        refuses 'pinned app follows only public main' update "$ref"; kept "the ref $ref"
+    done
+    for repo in "$KIT" "$FIXTURE_URL"; do
+        BOBUKKIT_REPO="$repo" refuses 'takes the kit only from https://github.com/bobuk-io/BobukKit.git; nothing' update; kept "BOBUKKIT_REPO=$repo"
+        BOBUKKIT_REPO="$repo" refuses 'takes the kit only from' check; kept "a cycle with BOBUKKIT_REPO=$repo"
+    done
     refuses 'compared with Package.resolved' update --check main
+    [[ ! -s "$STATE/calls.log" ]] || fail 'a refused update used git or swift'
+    # Without a working dependency.sh the mode is unknown: still no older kit, and a plain update repairs it.
+    local dependency="$APP/Scripts/release/dependency.sh" damage
+    for damage in 'rm "$dependency"' 'echo "<<<<<<< ours" > "$dependency"' ': > "$dependency"'; do
+        damaged() { git -C "$APP" checkout -q Scripts/release/dependency.sh; kept "$1 after: $damage"; eval "$damage"; }
+        eval "$damage"
+        refuses 'is an older kit' update "$old_kit"; damaged 'an old ref'
+        BOBUKKIT_REPO="$KIT" refuses 'is an older kit' update old-kit; damaged 'an old ref of another repository'
+        BOBUKKIT_REPO="$KIT" refuses 'takes the kit only from' update; damaged 'another repository'
+        refuses 'follows only main' update "$A"; damaged 'another ref'
+        git -C "$KIT" reset -q --hard "$old_kit"
+        refuses 'main of .* is an older kit' check; damaged 'an old main'
+        git -C "$KIT" reset -q --hard "$before_sync"
+        passes update; kept "the repair after: $damage"
+    done
+    [[ ! -e "$STATE/old_sync" ]] || fail 'ran sync.sh of an older kit'
+    git -C "$KIT" reset -q --hard "$old_kit"
+    refuses 'main of .* is an older kit' check; kept 'public main without the pinned mode'
+    git -C "$KIT" reset -q --hard "$before_sync"
     git clone -q "$FIXTURE_URL" "$TMP/sibling"
     passes bash "$TMP/sibling/Scripts/sync.sh" "$APP"; kept 'a sibling at main'
     echo x > "$TMP/sibling/new.txt"
@@ -220,6 +269,15 @@ section_migration() {
     passes update "$A"; [[ "$(cat "$APP/Vendor/BobukKit/VERSION")" == 0.0.0-A ]] || fail 'the vendor app did not get the ref A'
     BOBUKKIT_REPO="$KIT" passes update
     commit 'vendor app, kit B'
+    # A vendor app may still go back to a kit without pinned mode, but only by its ref and only when
+    # dependency.sh says that it is a vendor app.
+    local old_kit; old_kit=$(kit_without_pins)
+    passes update "$old_kit"
+    [[ "$(cat "$APP/Vendor/BobukKit/VERSION")" == 0.0.0-old ]] || fail 'the vendor app did not get the older ref'
+    git -C "$APP" reset -q --hard; rm "$STATE/old_sync" "$APP/Scripts/release/dependency.sh"
+    refuses 'is an older kit' update "$old_kit"
+    [[ ! -e "$STATE/old_sync" ]] || fail 'ran sync.sh of an older kit for an unknown app'
+    git -C "$APP" reset -q --hard; clean || fail 'the older ref left files'
     # The manifest changes to the public package: the snapshot goes, but only the kit's snapshot.
     sed -i.bak 's@\.package(path: "Vendor/BobukKit")@.package(url: "https://github.com/bobuk-io/BobukKit.git", branch: "main")@' "$APP/Package.swift"
     rm "$APP/Package.swift.bak"; commit 'pinned manifest'
