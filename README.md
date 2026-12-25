@@ -9,8 +9,8 @@ Canonical repository: https://github.com/bobuk-io/BobukKit. Requires macOS 14 an
 **Before you write a window, a panel, a button style, a theme, a hotkey, a file store, a process
 runner or an update flow in an app, find it in the catalog below.** If it is missing and two apps
 need it, add it here, not to the app. Agents: read `AGENTS.md` and **`COOKBOOK.md`** (copy-pasteable
-recipes, exact API signatures, and known macOS/Swift 6 pitfalls — also vendored into every app at
-`Vendor/BobukKit/COOKBOOK.md`).
+recipes, exact API signatures, and known macOS/Swift 6 pitfalls). In an app, read them in the pinned
+package: `.build/checkouts/BobukKit/` (`Vendor/BobukKit/` before the app's migration).
 
 ## Catalog: task → component
 
@@ -88,38 +88,79 @@ recipes, exact API signatures, and known macOS/Swift 6 pitfalls — also vendore
 | `BobukUpdates` | BobukCore, BobukSystem, BobukUI | Sparkle is **not** a dependency: apps that ship Sparkle pass a `SparkleUpdating` adapter. |
 | `BobukTestSupport` | BobukCore | Test targets only; no assertions, works with XCTest and Swift Testing. |
 
-## Local copies, not remote dependencies
+## How an app takes the kit
 
-Consumers use `.package(path: "Vendor/BobukKit")`. Builds need neither this checkout nor GitHub.
-Commit the vendored snapshot with each app. Do not edit copies.
+An app pins **one public revision** for both halves of the kit: the Swift package, resolved by
+SwiftPM, and the release kit, copied into `Scripts/release` and `Scripts/`.
 
-```sh
-<app>/Scripts/update_bobukkit.sh [ref]   # in an app: copy the kit from a fresh clone (no ../BobukKit)
-<app>/Scripts/update_bobukkit.sh --check # in an app: fail on drift from the kit's main; never write
-Scripts/sync.sh /path/to/app    # once, for a fresh app that has no update_bobukkit.sh yet
-Scripts/sync.sh --check         # fail on missing/drifted copies in consumers.txt; never write
-swift test                      # kit tests (no real hotkeys, Keychain items or brew)
-swift run BobukUIGallery /tmp/bobukkit-gallery   # offline renders of panels and windows
-Scripts/test_sync.sh            # offline sync safety tests
-ReleaseKit/release/test_kit.sh  # offline release kit tests
+```swift
+.package(url: "https://github.com/bobuk-io/BobukKit.git", branch: "main"),
 ```
 
-`consumers.txt` paths are relative to this checkout: Ting, lowkey, Splash Finish, HAScS.
-Snapshot files are listed in `MANIFEST.sha256`; `.bobukkit-vendor` marks ownership. Sync
-refuses an unmarked nonempty directory or a symlink rather than deleting app-owned files.
-Cached `.build`/`.swiftpm` folders are preserved and excluded from drift comparison.
-`Vendor/BobukKit/Scripts/check-vendor.sh` verifies snapshot hashes and runs the kit tests
-without an upstream checkout; every app runs it as a release `EXTRA_TESTS` suite.
+The tracked `Package.resolved` holds the exact revision. The URL and the branch are fixed: another
+source, a local path, `swift package edit` or a mirror is refused. The repository is public, so
+nothing here needs a GitHub account: the scripts run Git and SwiftPM without the person's Git
+configuration, netrc, Keychain or credential helpers.
+
+```sh
+# in an app
+Scripts/check.sh                 # a new cycle: fetch public main once, pin it, copy the release kit
+                                 # of the same revision, then swift build, swift test, EXTRA_TESTS
+Scripts/check.sh --locked        # the same checks with the committed lock; never looks at main
+Scripts/update_bobukkit.sh       # only the update of a cycle, without the app's build and tests
+Scripts/update_bobukkit.sh --check                # read-only: lock, source, checkout, managed files
+Scripts/release/test_spm_consumer.sh              # the app's contract, offline, under a minute
+Scripts/release/verify_spm_build.sh               # clean real builds, tests and both architectures
+
+# in this repository
+swift test                      # kit tests (no real hotkeys, Keychain items or brew)
+swift run BobukUIGallery /tmp/bobukkit-gallery   # offline renders of panels and windows
+Scripts/test_sync.sh [section]  # offline tests of sync, cycles, migration and the app contract
+ReleaseKit/release/test_kit.sh  # offline release kit tests
+ReleaseKit/release/verify_spm_build.sh --fixture  # real SwiftPM: main moves from A to B, no network
+Scripts/sync.sh --check         # the apps of consumers.txt; never write
+Scripts/sync.sh /path/to/app    # once, for a fresh app that has no update_bobukkit.sh yet
+```
+
+A changed `Package.resolved` and changed files in `Scripts/` are one change: they need a new commit
+of the app, with `Scripts/check.sh` passed. Review, the Merge train, packaging and a Deploy use only
+the locked revision. The pins of other packages stay as they are.
+
+**Read the documents of the pinned kit** in `.build/checkouts/BobukKit/`: `README.md`, `AGENTS.md`
+and `COOKBOOK.md`, after `Scripts/check.sh --locked` or `swift package resolve`. The checkout is
+read-only for you: a changed file there fails the checks.
+
+### Migrating an app from Vendor/BobukKit
+
+1. `Scripts/update_bobukkit.sh`: the last snapshot, with the scripts of 0.26.0 or later. (Optional:
+   an older updater migrates too.)
+2. In `Package.swift`, replace `.package(path: "Vendor/BobukKit")` with the line above; products
+   and `package: "BobukKit"` stay. Remove `Vendor/BobukKit/Scripts/check-vendor.sh` from
+   `EXTRA_TESTS` in `release.env` and from any other script.
+3. `Scripts/check.sh`. It pins `main`, copies the release kit and removes `Vendor/BobukKit`, but only the
+   marked snapshot: it refuses a symbolic link, an unmarked folder and a snapshot with files or
+   changes of the app.
+4. `Scripts/release/test_spm_consumer.sh` and `Scripts/release/verify_spm_build.sh`, then commit
+   `Package.swift`, `Package.resolved`, `release.env`, `Scripts/` and the removed snapshot together.
+
+Apps migrate one after another. Until then `Vendor/BobukKit` works as before:
+`Scripts/update_bobukkit.sh [--check] [ref]` copies or compares the snapshot, listed in
+`MANIFEST.sha256` and marked by `.bobukkit-vendor`; `Vendor/BobukKit/Scripts/check-vendor.sh`
+verifies it and runs the kit tests. `consumers.txt` paths are relative to this checkout.
+
+When something fails, see "Recovery" in `ReleaseKit/release/README.md`.
 
 ## Release kit
 
 `ReleaseKit/release` and `ReleaseKit/entry` are the canonical release scripts of every app
 (see `ReleaseKit/release/README.md`). `Scripts/sync.sh` copies them into `<app>/Scripts/release`
-(marked by `.bobukkit-release`) and the six entry points (including `package_app.sh` and
-`update_bobukkit.sh`) into `<app>/Scripts`, for apps with a `release.env`. App facts (`release.env`,
+(marked by `.bobukkit-release`) and the entry points into `<app>/Scripts`, for apps with a
+`release.env`. `ReleaseKit/release/ENTRIES` lists the entry points: a new one needs a `managed` line,
+a retired one moves to `obsolete` and is then removed from the apps. Every other file in
+`<app>/Scripts` belongs to the app. App facts (`release.env`,
 `version.env`, `Info.extra.plist`, `App.entitlements`, `homebrew_cask.rb`, `check_bundle.swift`) stay in
-the app. `doctor.sh` checks the copies against `../BobukKit`, or, without that checkout, against the
-kit's `main` through `Scripts/update_bobukkit.sh --check`.
+the app. `doctor.sh` checks a pinned app against its locked revision, and an app with
+`Vendor/BobukKit` against `../BobukKit` or the kit's `main`.
 
 ## Changing the kit
 
@@ -127,10 +168,9 @@ A kit change is a Ticket here: edit the kit, add or update tests, run `swift tes
 (`swift run BobukUIGallery <dir>`, look at the PNGs), `Scripts/test_sync.sh`,
 `ReleaseKit/release/test_kit.sh` for release changes, and raise `VERSION`. The Ticket ends there;
 it does not touch the apps. Once it has landed, each app takes the kit in a Ticket of its own:
-`Scripts/update_bobukkit.sh` (a fresh clone of the kit, `Scripts/sync.sh` on the app, `--check`),
-`Scripts/update_bobukkit.sh --check`, the app's focused tests and a look at its actual windows,
-then a commit of the refreshed copy with that app. Never edit `Vendor/BobukKit` or
-`Scripts/release` in an app. No hosted CI or remote package resolution is required.
+`Scripts/check.sh` (a new cycle and the app's tests) and a look at its actual windows, then a commit
+of `Package.resolved` and `Scripts/` with that app. Never edit the checkout of the kit, `Vendor/BobukKit`
+or `Scripts/release` in an app. No hosted CI is required.
 
 ## License
 

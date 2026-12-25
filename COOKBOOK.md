@@ -1,8 +1,8 @@
 # BobukKit Cookbook & API Reference for Agents
 
-Self-contained recipes, verified API signatures, and gotchas for building native macOS apps with **BobukKit** (macOS 14+, Swift 6.2). This file travels inside every app at `Vendor/BobukKit/COOKBOOK.md`. Read this instead of hunting across `Sources/`.
+Self-contained recipes, verified API signatures, and gotchas for building native macOS apps with **BobukKit** (macOS 14+, Swift 6.2). In an app, read it in the pinned package at `.build/checkouts/BobukKit/COOKBOOK.md` (`Vendor/BobukKit/COOKBOOK.md` before the app's migration to SwiftPM). Read this instead of hunting across `Sources/`.
 
-> Rule reminder: never edit `Vendor/BobukKit` or `Scripts/release` inside an app. Change the kit in the BobukKit repository (https://github.com/bobuk-io/BobukKit) with its tests and a raised `VERSION`; that is one Ticket. Once it has landed, each app takes it in a Ticket of its own: `Scripts/update_bobukkit.sh` (copies the kit from a fresh clone and checks it), `Scripts/update_bobukkit.sh --check`, then the app's own tests.
+> Rule reminder: never edit `.build/checkouts/BobukKit`, `Vendor/BobukKit` or `Scripts/release` inside an app. Change the kit in the BobukKit repository (https://github.com/bobuk-io/BobukKit) with its tests and a raised `VERSION`; that is one Ticket. Once it has landed, each app takes it in a Ticket of its own: `Scripts/check.sh` pins public `main` in `Package.resolved`, copies the release kit of the same revision and runs the app's build and tests; commit both together. `Scripts/check.sh --locked` repeats the checks without looking at `main`.
 
 ---
 
@@ -17,7 +17,7 @@ import PackageDescription
 let package = Package(
     name: "MyApp",
     platforms: [.macOS(.v14)],
-    dependencies: [.package(path: "Vendor/BobukKit")],
+    dependencies: [.package(url: "https://github.com/bobuk-io/BobukKit.git", branch: "main")],
     targets: [
         .target(
             name: "MyAppCore",
@@ -44,7 +44,16 @@ let package = Package(
 )
 ```
 
-A fresh app gets the kit once: add `release.env` and `version.env` in the app root, then run `Scripts/sync.sh /path/to/app` from a BobukKit checkout. That copies `Vendor/BobukKit`, `Scripts/release` and the entry points, including `Scripts/update_bobukkit.sh`; from then on the app updates itself with `Scripts/update_bobukkit.sh`. Also list the app in BobukKit's `consumers.txt` (paths relative to the kit checkout) so `Scripts/sync.sh --check` without arguments covers it.
+Write the URL and the branch exactly so: the checks refuse another source, a local path, `swift package edit` and mirrors. `Package.resolved` is tracked and holds the revision; `Package.swift` never does.
+
+A fresh app gets the release kit once: add `release.env` and `version.env` in the app root, then run `Scripts/sync.sh /path/to/app` from an unchanged BobukKit checkout at public `main`. That pins the revision and copies `Scripts/release` and the entry points; from then on the app uses its own `Scripts/check.sh`. Also list the app in BobukKit's `consumers.txt` (paths relative to the kit checkout) so `Scripts/sync.sh --check` without arguments covers it. An app that still has `Vendor/BobukKit`: see "Migrating an app" in the kit's `README.md`.
+
+| Command in the app | Use |
+| --- | --- |
+| `Scripts/check.sh` | A new cycle: newest public kit, then build and tests. Commit `Package.resolved` and `Scripts/` when it passes. |
+| `Scripts/check.sh --locked` | The same checks with the committed revision: review, Merge train, before a Deploy. |
+| `Scripts/update_bobukkit.sh --check` | Read-only comparison with the locked revision; needs a resolved checkout. |
+| `Scripts/release/test_spm_consumer.sh` | The short offline contract test for a Ticket's check lines. |
 
 ---
 
@@ -862,4 +871,6 @@ TextField("Message…", text: $chat.draft, axis: .vertical)
 | `swift build` / `swift test` fails in sandbox writing `/var/folders/.../ModuleCache` | Pass `CLANG_MODULE_CACHE_PATH=/tmp/cc-<app> SWIFT_MODULE_CACHE_PATH=/tmp/sc-<app> swift test --disable-sandbox`. |
 | `Bundle.module` crashes inside a packaged `.app` | Use `AppBundle.resourceBundle(named:)` — works in both `swift test` and `Contents/Resources`. |
 | Name collision if a legacy app still defines `RGB` or `ThemeTokens` | Migrate `*Core` to `@_exported import BobukCore` and delete duplicate definitions (as in lowkey). |
-| Drifted vendor copy fails release `doctor.sh` | Never patch the copy. Fix the kit in BobukKit (`swift test`, `Scripts/test_sync.sh`, raise `VERSION`); then, in the app's own Ticket, run `Scripts/update_bobukkit.sh` and `Scripts/update_bobukkit.sh --check` and commit the refreshed copy with that app. |
+| Drift of `Scripts/release`, an entry point or the kit checkout fails `--check` or `doctor.sh` | Never patch the copy. Restore it from git; for the checkout, remove `.build` and run `Scripts/check.sh --locked`. To change the kit, change BobukKit (`swift test`, `Scripts/test_sync.sh`, raise `VERSION`); then, in the app's own Ticket, run `Scripts/check.sh` and commit `Package.resolved` and `Scripts/`. |
+| `Package.resolved` conflicts between two branches | Take either side, then run `Scripts/check.sh`: the new cycle writes one revision and its scripts. Never merge the scripts by hand. |
+| A local change of the kit should be tried in an app | `swift package edit BobukKit --path ../BobukKit` for your own builds; every check and the release refuse it until `swift package unedit BobukKit`. |
