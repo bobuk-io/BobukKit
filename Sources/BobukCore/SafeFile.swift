@@ -73,12 +73,15 @@ public final class FileLock {
                 busyMessage: String = "Another copy is already running or another installation is in progress") throws {
         try SafeFile.prepareDirectory(url.deletingLastPathComponent())
         try SafeFile.check(url)
-        descriptor = open(url.path, O_CREAT | O_RDWR | O_NOFOLLOW, 0o600)
+        // A local until the lock is held: a throw after every property is set runs `deinit`, which
+        // would close the descriptor again, by then perhaps a new file of another thread.
+        let descriptor = open(url.path, O_CREAT | O_RDWR | O_NOFOLLOW, 0o600)
         guard descriptor >= 0 else { throw SafeFileError.cannotLock(url.path) }
         guard flock(descriptor, LOCK_EX | (nonblocking ? LOCK_NB : 0)) == 0 else {
             close(descriptor)
             throw SafeFileError.locked(busyMessage)
         }
+        self.descriptor = descriptor
     }
 
     deinit {

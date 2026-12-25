@@ -7,6 +7,11 @@ import SwiftUI
 import Testing
 
 @MainActor struct AgentChatSessionTests {
+    // Only a hang reaches these limits. A busy Mac can need seconds to start a fake agent, and a
+    // test that passes never waits for a limit, so they are long.
+    private static let agentTimeout: Duration = .seconds(30)
+    private static let waitLimit: Duration = .seconds(60)
+
     @Test func replyTextKeepsItsStylesAndLinks() throws {
         func chat(_ text: String) -> AttributedString { ChatMarkdownView.attributed(MarkdownText.inline(text, options: .chat)) }
         func parts(_ text: AttributedString, _ intent: InlinePresentationIntent) -> [String] {
@@ -170,14 +175,14 @@ import Testing
                 environment: ["PATH": "/usr/bin:/bin"],
                 clientName: "test",
                 isolation: .unrestricted
-            ), requestTimeout: .seconds(2), turnTimeout: .seconds(2))
+            ), requestTimeout: Self.agentTimeout, turnTimeout: Self.agentTimeout)
         })
 
         // Send directly from .disconnected without calling connect() first:
         chat.draft = "First question"
         #expect(chat.canSend)
         chat.send()
-        for _ in 0..<250 where chat.phase != .ready { try await Task.sleep(for: .milliseconds(10)) }
+        try await wait { chat.phase == .ready }
         #expect(chat.phase == .ready)
         #expect(chat.messages.last?.text == "Reply 3")
         #expect(chat.messages.last?.thoughts == "Plan")
@@ -191,7 +196,7 @@ import Testing
         // Regenerate last reply:
         #expect(chat.canRegenerate)
         chat.regenerate()
-        for _ in 0..<250 where chat.phase != .ready { try await Task.sleep(for: .milliseconds(10)) }
+        try await wait { chat.phase == .ready }
         #expect(chat.phase == .ready)
         #expect(chat.messages.count == 2)
         #expect(chat.messages.last?.text == "Reply 4")
@@ -235,12 +240,12 @@ import Testing
                     environment: ["PATH": "/usr/bin:/bin"],
                     clientName: "test",
                     isolation: .unrestricted
-                ), requestTimeout: .seconds(2))
+                ), requestTimeout: Self.agentTimeout)
             },
             initialModel: "gemini-4-neon"
         )
         chat.connect()
-        for _ in 0..<200 where chat.phase == .connecting { try await Task.sleep(for: .milliseconds(10)) }
+        try await wait { chat.phase != .connecting }
         #expect(chat.phase == .ready)
         #expect(chat.error == nil)
         #expect(chat.models?.current == "gpt-6.2-astra")
@@ -260,11 +265,11 @@ import Testing
             ACPClient(launch: .init(executable: URL(fileURLWithPath: "/bin/bash"), arguments: ["-c", agent],
                                    directory: dir.url, environment: ["PATH": "/usr/bin:/bin"], clientName: "test",
                                    isolation: .unrestricted),
-                      requestTimeout: .seconds(2))
+                      requestTimeout: Self.agentTimeout)
         }, missingModelsMessage: required ? "No models" : nil)
         chat.draft = "Keep my draft"
         chat.connect()
-        for _ in 0..<200 where chat.phase == .connecting { try await Task.sleep(for: .milliseconds(10)) }
+        try await wait { chat.phase != .connecting }
         #expect(chat.phase == .ready)
         #expect(chat.canSend == !required)
         if required {
@@ -309,27 +314,28 @@ import Testing
                         clientName: "test",
                         isolation: .unrestricted
                     ),
-                    requestTimeout: .seconds(2)
+                    requestTimeout: Self.agentTimeout
                 )
             },
-            idleTimeout: .milliseconds(250)
+            idleTimeout: .seconds(600)
         )
         chat.onIdleDisconnect = { idleCallbacks += 1 }
         chat.connect()
-        for _ in 0..<200 where chat.phase == .connecting { try await Task.sleep(for: .milliseconds(10)) }
+        try await wait { chat.phase != .connecting }
         #expect(chat.phase == .ready)
         #expect(!chat.disconnectedForInactivity)
 
         // Activity resets the countdown; sending a message keeps it alive during the turn.
         chat.draft = "Hello"
         chat.send()
-        for _ in 0..<200 where chat.phase == .replying { try await Task.sleep(for: .milliseconds(10)) }
+        try await wait { chat.phase != .replying }
         #expect(chat.phase == .ready)
         #expect(chat.messages.count == 2)
 
         chat.draft = "Next thought"
-        // Let the idle timer fire.
-        for _ in 0..<200 where chat.phase == .ready { try await Task.sleep(for: .milliseconds(15)) }
+        // Let the idle timer fire. It is short only now: a busy Mac could reach it between the checks above.
+        chat.idleTimeout = .milliseconds(250)
+        try await wait { chat.phase != .ready }
         #expect(chat.phase == .disconnected)
         #expect(chat.disconnectedForInactivity)
         #expect(chat.error == nil)
@@ -341,7 +347,7 @@ import Testing
         // Reconnecting clears the idle flag and can disable timeout dynamically.
         chat.idleTimeout = nil
         chat.connect()
-        for _ in 0..<200 where chat.phase == .connecting { try await Task.sleep(for: .milliseconds(10)) }
+        try await wait { chat.phase != .connecting }
         #expect(chat.phase == .ready)
         #expect(!chat.disconnectedForInactivity)
         try await Task.sleep(for: .milliseconds(200))
@@ -385,7 +391,7 @@ import Testing
                         isolation: .unrestricted,
                         access: allowTools ? .tools(autoApproveTools: true) : .textOnly
                     ),
-                    requestTimeout: .seconds(2)
+                    requestTimeout: Self.agentTimeout
                 )
             },
             onToolAccessChoice: { choice in
@@ -397,19 +403,19 @@ import Testing
         )
 
         chat.connect()
-        for _ in 0..<200 where chat.phase == .connecting { try await Task.sleep(for: .milliseconds(10)) }
+        try await wait { chat.phase != .connecting }
         #expect(chat.phase == .ready)
 
         chat.draft = "Latest Swift release?"
         chat.send()
-        for _ in 0..<200 where chat.phase == .replying { try await Task.sleep(for: .milliseconds(10)) }
+        try await wait { chat.phase != .replying }
         #expect(chat.pendingToolApproval == .init(toolName: "web_search", promptText: "Latest Swift release?"))
         #expect(chat.error == nil)
         #expect(chat.messages.count == 1)
 
         // Approving for this session reconnects with tools enabled and retries without duplicating the user turn.
         chat.resolveToolApproval(.allowForSession)
-        for _ in 0..<200 where chat.phase != .ready { try await Task.sleep(for: .milliseconds(10)) }
+        try await wait { chat.phase == .ready }
         #expect(choices == [.allowForSession])
         #expect(chat.pendingToolApproval == nil)
         #expect(chat.lastReply == "Search answer")
@@ -421,19 +427,19 @@ import Testing
         allowTools = false
         chat.disconnect()
         chat.connect()
-        for _ in 0..<200 where chat.phase == .connecting { try await Task.sleep(for: .milliseconds(10)) }
+        try await wait { chat.phase != .connecting }
         chat.draft = "Try search"
         chat.send()
-        for _ in 0..<200 where chat.phase == .replying { try await Task.sleep(for: .milliseconds(10)) }
+        try await wait { chat.phase != .replying }
         #expect(chat.pendingToolApproval?.toolName == "web_search")
         chat.resolveToolApproval(.deny)
-        for _ in 0..<200 where chat.phase == .connecting { try await Task.sleep(for: .milliseconds(10)) }
+        try await wait { chat.phase != .connecting }
         #expect(chat.phase == .ready)
         #expect(choices == [.allowForSession, .deny])
 
         chat.draft = "Try search again"
         chat.send()
-        for _ in 0..<200 where chat.phase == .replying { try await Task.sleep(for: .milliseconds(10)) }
+        try await wait { chat.phase != .replying }
         #expect(chat.pendingToolApproval == nil)
         #expect(chat.error == ACPError.unexpectedTool.localizedDescription)
         await chat.shutdown()
@@ -480,7 +486,8 @@ import Testing
                                            directory: dir.url,
                                            environment: ["PATH": "/usr/bin:/bin", "LOG": log.path],
                                            clientName: "test", isolation: .unrestricted),
-                             requestTimeout: .seconds(5), turnTimeout: .seconds(5))
+                             requestTimeout: AgentChatSessionTests.agentTimeout,
+                             turnTimeout: AgentChatSessionTests.agentTimeout)
         }
 
         /// The text of every prompt that reached an agent, in order.
@@ -496,15 +503,23 @@ import Testing
 
     private typealias Entry = AgentChatSession.TranscriptEntry
 
-    private func wait(_ condition: () -> Bool) async throws {
-        for _ in 0..<500 where !condition() { try await Task.sleep(for: .milliseconds(10)) }
-        #expect(condition())
+    private func wait(_ what: Comment? = nil, sourceLocation: SourceLocation = #_sourceLocation,
+                      until condition: () -> Bool) async throws {
+        let deadline = ContinuousClock.now + Self.waitLimit
+        while !condition() {
+            guard ContinuousClock.now < deadline else {
+                Issue.record(what ?? "The condition is still false after \(Self.waitLimit)", sourceLocation: sourceLocation)
+                return
+            }
+            try await Task.sleep(for: .milliseconds(10))
+        }
     }
 
-    private func send(_ text: String, in chat: AgentChatSession) async throws {
+    private func send(_ text: String, in chat: AgentChatSession,
+                      sourceLocation: SourceLocation = #_sourceLocation) async throws {
         chat.draft = text
         chat.send()
-        try await wait { chat.phase == .ready }
+        try await wait(sourceLocation: sourceLocation) { chat.phase == .ready }
     }
 
     /// A chat whose first prompts look like "first[user: a | reply: b] text".
@@ -673,7 +688,9 @@ import Testing
         let agent = try FakeAgent()
         defer { agent.dir.remove() }
         let chat = contextChat(agent, idleTimeout: .milliseconds(200))
-        try await send("one", in: chat)
+        // Not `send`: the session can be idle again before the test sees that the reply ended.
+        chat.draft = "one"
+        chat.send()
         try await wait { chat.disconnectedForInactivity }
         chat.idleTimeout = nil
         try await send("two", in: chat)
@@ -788,9 +805,12 @@ import Testing
             // Restoring the same number of messages, or fewer, also shows the end.
             for count in mounted ? [12, 30, 30, 8] : [12] {
                 if mounted { chat.restoreTranscript(entries(count)) }
-                for _ in 0..<300 where distance() > 48 { try await Task.sleep(for: .milliseconds(10)) }
-                try await Task.sleep(for: .milliseconds(60))
-                #expect(distance() <= 48, "mounted: \(mounted), messages: \(count)")
+                // At the end and staying there: a late layout can move the end once more.
+                var polls = 0
+                try await wait("mounted: \(mounted), messages: \(count)") {
+                    polls = distance() <= 48 ? polls + 1 : 0
+                    return polls > 6
+                }
             }
         }
     }

@@ -1,5 +1,6 @@
 import BobukTestSupport
 import Foundation
+import os
 import Testing
 @testable import BobukCore
 
@@ -88,6 +89,32 @@ import Testing
         first = nil
         _ = first
         _ = try FileLock(url: url, nonblocking: true)
+    }
+
+    /// A descriptor closed twice takes away the file that another thread opened in between.
+    @Test func busyLockClosesOnlyItsOwnDescriptor() throws {
+        let folder = try TemporaryDirectory()
+        let url = folder.url.appendingPathComponent("app.lock")
+        let held = try FileLock(url: url, nonblocking: true)
+        let base = open("/dev/null", O_RDONLY)
+        defer { close(base) }
+        let state = OSAllocatedUnfairLock(initialState: (done: false, stolen: 0))
+        DispatchQueue.concurrentPerform(iterations: 4) { worker in
+            if worker == 0 {
+                for _ in 0..<500 { _ = try? FileLock(url: url, nonblocking: true) }
+                state.withLock { $0.done = true }
+            } else {
+                while !state.withLock({ $0.done }) {
+                    // `dup` takes the lowest free number: the one the lock has just closed.
+                    for _ in 0..<100 {
+                        let file = dup(base)
+                        if file >= 0, close(file) != 0 { state.withLock { $0.stolen += 1 } }
+                    }
+                }
+            }
+        }
+        #expect(state.withLock { $0.stolen } == 0)
+        withExtendedLifetime(held) {}
     }
 }
 

@@ -61,12 +61,15 @@ import Testing
     IFS= read -r line || true
     """#
 
-    private func fixture(_ mode: String, directory: TemporaryDirectory, timeout: Duration = .seconds(2),
+    // Only a hang reaches this limit: a busy Mac can need seconds to start the test server.
+    private static let agentTimeout: Duration = .seconds(30)
+
+    private func fixture(_ mode: String, directory: TemporaryDirectory, timeout: Duration = agentTimeout,
                          isolation: ACPProcessIsolation = .unrestricted) -> ACPClient {
         ACPClient(launch: ACPLaunchConfiguration(executable: URL(fileURLWithPath: "/bin/bash"),
                   arguments: ["-c", Self.script, "fixture", mode], directory: directory.url,
                   environment: ["PATH": "/usr/bin:/bin"], clientName: "fixture", isolation: isolation),
-                  requestTimeout: timeout, turnTimeout: .seconds(2))
+                  requestTimeout: timeout, turnTimeout: Self.agentTimeout)
     }
 
     @Test func launchesThroughSandboxAndDoesNotFallBack() async throws {
@@ -147,7 +150,7 @@ import Testing
             environment: ["PATH": "/usr/bin:/bin"],
             clientName: "fixture",
             isolation: .unrestricted
-        ), requestTimeout: .seconds(3), turnTimeout: .seconds(3))
+        ), requestTimeout: Self.agentTimeout, turnTimeout: Self.agentTimeout)
         _ = try await agent.connect()
         let largePrompt = String(repeating: "a", count: 28_000)
         let transcript = Transcript()
@@ -186,7 +189,7 @@ import Testing
             environment: ["PATH": "/usr/bin:/bin"],
             clientName: "fixture",
             isolation: .unrestricted
-        ), requestTimeout: .seconds(3), turnTimeout: .seconds(3))
+        ), requestTimeout: Self.agentTimeout, turnTimeout: Self.agentTimeout)
         _ = try await agent.connect()
         let thoughts = Transcript()
         let reply = Transcript()
@@ -235,8 +238,8 @@ import Testing
                 isolation: .unrestricted,
                 access: .tools(autoApproveTools: true)
             ),
-            requestTimeout: .seconds(2),
-            turnTimeout: .seconds(2)
+            requestTimeout: Self.agentTimeout,
+            turnTimeout: Self.agentTimeout
         )
         _ = try await client.connect()
         actor Collector {
