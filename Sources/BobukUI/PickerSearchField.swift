@@ -31,21 +31,30 @@ public struct PickerSearchField: NSViewRepresentable {
         field.searchMenuTemplate = nil
         field.controlSize = .regular
         field.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        update(field, scale: context.environment.panelTextScale)
+        field.font = .systemFont(ofSize: 13)
+        update(field, scale: context.environment.panelTextScale, coordinator: context.coordinator)
         return field
     }
 
     public func updateNSView(_ field: NSSearchField, context: Context) {
         context.coordinator.parent = self
-        update(field, scale: context.environment.panelTextScale)
+        update(field, scale: context.environment.panelTextScale, coordinator: context.coordinator)
     }
 
     public func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSSearchField, context: Context) -> CGSize? {
         CGSize(width: proposal.width ?? 200, height: PickerMetrics.searchFieldHeight * context.environment.panelTextScale)
     }
 
-    private func update(_ field: NSSearchField, scale: CGFloat) {
-        if field.font?.pointSize != 13 * scale { field.font = .systemFont(ofSize: 13 * scale) }
+    private func update(_ field: NSSearchField, scale: CGFloat, coordinator: Coordinator) {
+        // A larger font alone leaves the native border and icons at their standard size, and the text
+        // then spills out. A scaled coordinate system enlarges the whole field, its editor included.
+        if scale > 0, coordinator.scale != scale {
+            let factor = scale / coordinator.scale
+            field.scaleUnitSquare(to: NSSize(width: factor, height: factor))
+            field.needsLayout = true
+            field.needsDisplay = true
+            coordinator.scale = scale
+        }
         if field.stringValue != text { field.stringValue = text }
         field.textColor = palette.text
         field.placeholderAttributedString = NSAttributedString(string: placeholder, attributes: [.foregroundColor: palette.secondary])
@@ -55,6 +64,8 @@ public struct PickerSearchField: NSViewRepresentable {
     @MainActor
     public final class Coordinator: NSObject, NSSearchFieldDelegate {
         fileprivate var parent: PickerSearchField
+        /// The scale the field's coordinate system has now.
+        fileprivate var scale: CGFloat = 1
         fileprivate init(_ parent: PickerSearchField) { self.parent = parent }
 
         @objc public func searchChanged(_ sender: NSSearchField) {

@@ -38,6 +38,7 @@ public extension ThemeTokens {
     var successSurfaceNSColor: NSColor { NSColor(successSurface) }
     var accentSurfaceNSColor: NSColor { NSColor(accentSurface) }
     var dangerNSColor: NSColor { NSColor(danger) }
+    var warningNSColor: NSColor { NSColor(warning) }
 
     var panelColor: Color { Color(panel) }
     var accentColor: Color { Color(accent) }
@@ -55,6 +56,7 @@ public extension ThemeTokens {
     var successSurfaceColor: Color { Color(successSurface) }
     var accentSurfaceColor: Color { Color(accentSurface) }
     var dangerColor: Color { Color(danger) }
+    var warningColor: Color { Color(warning) }
 
     /// Native appearance matching the luminance of `panel`, so controls drawn on it remain legible.
     var chromeAppearance: NSAppearance? {
@@ -70,7 +72,9 @@ public extension ThemeTokens {
             border: NSColor(border(increasedContrast: increasedContrast)),
             badgeInk: keyInkNSColor,
             selection: selectionNSColor,
-            link: linkNSColor
+            link: linkNSColor,
+            warning: warningNSColor,
+            danger: dangerNSColor
         )
     }
 

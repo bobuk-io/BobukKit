@@ -120,6 +120,7 @@ let tinted = ThemeTokens(tint: pageRGB, colors: colors) // panel = tint, accent 
 | Hover fill | `tokens.hover` | `tokens.hoverColor` | `tokens.hoverNSColor` |
 | Link text | `tokens.link` | `tokens.linkColor` | `tokens.linkNSColor` |
 | Success / Danger | `tokens.success`, `tokens.danger` | `tokens.successColor`, `tokens.dangerColor` | `tokens.successNSColor`, `tokens.dangerNSColor` |
+| Warning (always derived, no saved role) | `tokens.warning` | `tokens.warningColor` | `tokens.warningNSColor` |
 | Soft status badges | `tokens.successSurface`, `tokens.accentSurface` | `tokens.successSurfaceColor`, `tokens.accentSurfaceColor` | — |
 | Contrast checks | `tokens.lowAccentContrast`, `tokens.lowInkContrast` | — | — |
 | Picker palette | — | — | `tokens.pickerPalette(increasedContrast: false)` (**method**) or `theme.pickerPalette` (**property**) |
@@ -285,6 +286,53 @@ its standard width), `ShortcutFooter`, `MonoLabel`, `GlyphButton`, `QuietButtonS
 `PickerSearchField` follow it; write the app's own fonts as `.scaledFont(size:weight:design:)`
 instead of `.font(.system(size:…))`, and multiply the panel width and fixed icon frames by the
 scale (`@Environment(\.panelTextScale)`). AppKit panels size their window from the same value.
+At scale 1 every size is the standard one. A long alias is cut to its column at every scale and its
+tooltip has the whole text; an enlarged `QuietButtonStyle` label may take a second line; the hints of a
+footer wrap as whole groups. `PickerSearchField` enlarges its native field through its bounds, so
+`field.font` stays 13 points.
+
+**Keyboard focus of a row.** `selected` fills the row, `focused` draws a 2-point outline in the text ink.
+They are independent, and neither changes the layout. The app says which row has the focus:
+
+```swift
+@FocusState private var focusedID: Item.ID?
+
+Button { open(item) } label: {
+    PickerRow(selected: item.id == selectedID, focused: item.id == focusedID, palette: palette) { Text(item.title) }
+}
+.buttonStyle(.plain)
+.focused($focusedID, equals: item.id)
+.focusEffectDisabled() // the outline replaces the system ring
+```
+
+`QuietButtonStyle` and `GlyphButton` outline the focus of their own Button; there is nothing to pass.
+macOS gives a Button the focus only with Keyboard navigation on in System Settings. The kit moves no
+focus and handles no keys.
+
+**Commands with a risk.** Describe a command once and use it for its hint and its button:
+
+```swift
+let reset = ShortcutHint("⌘R", "reset layout", role: .warning, help: "Reset the layout. Undo brings it back.")
+let delete = ShortcutHint("⌘⌫", "delete profile", role: .destructive, help: "Delete the profile for good",
+                          accessibilityDescription: "Command Delete: delete the profile")
+
+Button { deleteProfile() } label: { Label("Delete profile", systemImage: "trash") }
+    .buttonStyle(QuietButtonStyle(palette: palette, role: delete.role))
+    .help(delete.help ?? delete.action)
+    .accessibilityLabel(delete.accessibilityDescription)
+
+ShortcutFooter([ShortcutHint("↩", "open"), reset, delete], palette: palette, onSettings: openSettings)
+```
+
+- `CommandRole` is `.normal`, `.warning` (can be undone) or `.destructive`. The footer puts
+  `role.symbolName` before a risky caption. A button needs a label that names the risk; color alone is
+  not enough. Without an `accessibilityDescription` VoiceOver reads "keys: caption" and the risk.
+- `ShortcutHint("↩", "open")` and all other older calls work and look as before. A hint is only a hint:
+  the app still owns the key.
+- `palette.warning` and `palette.danger` come from the theme with `tokens.pickerPalette()`. A palette
+  made by hand derives them from its `surface` (4.5:1), or takes `PickerPalette(…, warning:, danger:)`.
+  A custom `danger` of a saved theme stays as it is. `palette.filledInk(for:)` is the text on a fill.
+- SwiftUI's own `Button(role: .destructive)` does not color a `QuietButtonStyle`; pass `role:` to the style.
 
 Useful picker helpers:
 - `PickerSelection.move(selected, by: 1, count: results.count, allowsEmpty: false)` for ↑/↓ wrap-safe movement.
@@ -588,6 +636,17 @@ if let dir = ProcessInfo.processInfo.environment["BOBUKKIT_PREVIEW_DIR"] {
     try #require(bmp.representation(using: .png, properties: [:])).write(to: url.appendingPathComponent("preview.png"))
 }
 ```
+
+**The kit's gallery** (`swift run BobukUIGallery .build/gallery` in the kit) shows all of this in one
+control panel (`ControlPanel` in `Examples/Gallery/main.swift`), on the standard surface and on the
+system material of macOS 26. It removes its own old files first and exits with 1 when a picture for this
+macOS is missing or a measurement in `control-panel-comparison.txt` is wrong. Two things it relies on:
+- `cacheDisplay` leaves the system material out, and `ImageRenderer` leaves AppKit views out. The
+  gallery draws the material with the second and the content over it with the first.
+- Set Reduce Transparency and Reduce Motion for one view with
+  `.environment(\._accessibilityReduceTransparency, true)` and `\._accessibilityReduceMotion`, never in
+  System Settings. `.environment(\.accessibilityEnabled, true)` makes SwiftUI build the accessibility
+  tree of an offscreen view, so a test can read labels and tooltips.
 
 - For grouped `Form` views (`formStyle(.grouped)`), capture `hosting` (`NSHostingView`) after `try await Task.sleep(for: .milliseconds(80))`.
 - For non-Form `ChromeWindow` views, avoid wrapping the entire body in a root `ScrollView` (see Pitfalls below).
@@ -903,6 +962,7 @@ TextField("Message…", text: $chat.draft, axis: .vertical)
 | `tokens.pickerPalette` fails to compile with *"function produces expected type"* | `ThemeTokens.pickerPalette(increasedContrast: Bool = false)` is a **method** (`tokens.pickerPalette()`); `ThemeStore.pickerPalette` is a **property**. |
 | `SettingsView` wrapped in a root `ScrollView` renders blank/transparent in `cacheDisplay` | Don't use a root `ScrollView` on a fixed `ChromeWindow`. Use a `VStack` + `.fixedSize(horizontal: false, vertical: true)` and dynamically resize the `ChromeWindow` height via `GeometryReader` (see Recipe 3). |
 | `ThemeSettingsSection` inside `Form` renders broken/white | Use `ThemeSettingsFormRows(theme:)` inside grouped `Form`, and `ThemeSettingsSection(theme:)` inside non-Form `VStack` cards. |
+| `@Environment(\.isFocused)` is true in a button that has no focus | It reports the nearest focusable ancestor, so a focused container counts when the Button itself cannot take the focus. Use `QuietButtonStyle` / `GlyphButton`, or `@FocusState` with `.focused` on the Button. |
 | `NSApp` crashes with `Unexpectedly found nil` in isolated unit tests | Use `NSApplication.shared` (not `NSApp`) inside lazy singletons and test helpers. |
 | Swift 6 actor error on default parameter `theme: ThemeStore = .shared` | Accept `theme: ThemeStore? = nil` and resolve `theme ?? .shared` inside the `@MainActor` body. |
 | `SIGSEGV` (`signal 11`) in consumer tests after changing a public struct/class in BobukKit | Run `swift package clean` in the consumer app. **Warning:** this also deletes `.build/sparkle-tools/bin`; before running `Scripts/release/doctor.sh`, restore it from `.build/artifacts/sparkle/Sparkle/bin`. |

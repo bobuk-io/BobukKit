@@ -8,7 +8,8 @@ public extension EnvironmentValues {
     /// Text scale of a picker panel: 1 is the standard size. `PickerRow`, `PickerBadge`,
     /// `ShortcutFooter`, `MonoLabel`, `GlyphButton`, `QuietButtonStyle`, `PickerSearchField` and
     /// `scaledFont` follow it; an app sets it once on the panel's root view and scales its own widths
-    /// with it. Clamp it with `ChatTextScale`.
+    /// with it. Clamp the stored value with `ChatTextScale` (0.8–2.0): the components are laid out and
+    /// tested in that range.
     var panelTextScale: CGFloat {
         get { self[PanelTextScaleKey.self] }
         set { self[PanelTextScaleKey.self] = newValue }

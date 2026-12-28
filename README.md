@@ -29,10 +29,12 @@ package: `.build/checkouts/BobukKit/` (`Vendor/BobukKit/` before the app's migra
 | An icon that comes from data as one string: `app:<bundle id>`, `file:<path>`, `base64:<PNG or JPEG>`, an emoji or an SF Symbol name | `IconSource(text) ?? .placeholder`, `IconView(source, size:)`, `IconStore` (background loading, bounded cache) | BobukCore / BobukUI |
 | Markdown: parse it, show it in a text view with aligned tables, links and `![name](app:…)` icons | `MarkdownText.parse(_:options:)` (`.output`, `.chat`), `MarkdownRenderer`, `NSTextStorage.loadIcons()`, `textWithIconNames(in:)`, `MarkdownLinkAction.follow` | BobukCore / BobukUI |
 | Picker rows, badges, search field, shortcut hints (+ optional Settings gear), panel frame | `PickerRow`, `PickerBadge`, `PickerSearchField`, `ShortcutFooter(..., onSettings:)`, `.pickerPanel` (SwiftUI), `PickerSurfaceView` (AppKit panels); text size: `\.panelTextScale`, `.scaledFont(size:)` | BobukUI |
+| Keyboard focus of a row, apart from its selection | `PickerRow(selected:focused:palette:)`; `QuietButtonStyle` and `GlyphButton` outline their own focus | BobukUI |
+| Warning and destructive commands: color, symbol, tooltip and spoken text | `CommandRole` in `ShortcutHint(_:_:role:help:accessibilityDescription:)`, `QuietButtonStyle(palette:role:)`, `GlyphButton(…, role:)`; `PickerPalette.warning`, `.danger`, `.riskColor(for:)`; `ThemeTokens.warning`, `.danger` | BobukCore / BobukUI |
 | Light/dark colors from hex, the shared amber palette | `NSColor.dynamic(light:dark:)`, `BobukColors`, `PickerPalette.bobukAmber` | BobukUI |
 | App-wide Light/Dark/System setting | `AppearanceChoice` (`apply()`, `stored(in:key:)`) | BobukUI |
 | Color themes: 18 multi-color presets, 10 customizable color roles, WCAG contrast tokens, live store & Settings UI | `RGB`, `ThemeColorRole`, `ThemePreset`, `ThemeColors`, `ThemePaletteConfig`, `ThemeTokens`, `ThemeStore`, `ThemedSection`, `ThemeSettingsSection`, `ThemeSettingsFormRows`, `ThemeSwatchStrip`, `ThemePreview`, `.themedSurface(_:)`, `ChromeWindow.bindTheme`, `BobukPanel.bindTheme` | BobukCore / BobukUI |
-| Small bordered or accent button, mono caps label | `QuietButtonStyle(palette:prominent:)`, `MonoLabel` | BobukUI |
+| Small bordered or accent button, mono caps label | `QuietButtonStyle(palette:prominent:role:)`, `MonoLabel` | BobukUI |
 | `DisclosureGroup` that opens from its whole header row, not only from the chevron | `.disclosureGroupStyle(.fullRow)` (`FullRowDisclosureStyle`) | BobukUI |
 | A short message near the top of the screen: waits for the user's next input, then 3 s (confirmation) or 6 s (warning, error); up to three stacked; optionally clickable, persistent or with a running/done indicator | `ToastController.show(_:kind:indicator:duration:onClick:)`, `ToastKind`, `ToastIndicator`; rules in `ToastStack` | BobukUI / BobukCore |
 | Global hotkey (no Accessibility permission) | `GlobalHotkeyCenter(signature:)` | BobukSystem |
@@ -77,6 +79,8 @@ package: `.build/checkouts/BobukKit/` (`Vendor/BobukKit/` before the app's migra
   have no close button: Esc, ⌘W and focus loss close them (`BobukPanel`).
 - Colors come from the app (`PickerPalette`, `ChromeStyle`); the kit owns geometry and behavior.
   Identical colors across apps belong in `BobukColors`.
+- Focus, selection and risk never depend on color alone: the focus is an outline in the text ink, a
+  risk has a word or a symbol (`CommandRole.symbolName`).
 - Use native Buttons with accessibility labels; strip buttons are accessibility buttons with
   the shortcut in their label ("Close · ⌘W"). Decorative glyphs are hidden from accessibility.
 - The kit's own texts follow the language of the app (`AppLanguage`): English, Russian or Ukrainian when
@@ -119,13 +123,19 @@ Scripts/release/verify_spm_build.sh               # clean real builds, tests and
 
 # in this repository
 swift test                      # kit tests (no real hotkeys, Keychain items or brew)
-swift run BobukUIGallery /tmp/bobukkit-gallery   # offline renders of panels and windows
+swift run BobukUIGallery .build/gallery   # offline renders of panels and windows; fails when one is missing
 Scripts/test_sync.sh [section]  # offline tests of sync, cycles, migration and the app contract
 ReleaseKit/release/test_kit.sh  # offline release kit tests
 ReleaseKit/release/verify_spm_build.sh --fixture  # real SwiftPM: main moves from A to B, no network
 Scripts/sync.sh --check         # the apps of consumers.txt; never write
 Scripts/sync.sh /path/to/app    # once, for a fresh app that has no update_bobukkit.sh yet
 ```
+
+The gallery draws the same control panel twice, as `control-panel-standard-*.png` and, on macOS 26,
+`control-panel-material-*.png`: light and dark, 100% and 200%, Reduce Transparency, Reduce Motion and
+gray. `control-panel-comparison.txt` has the macOS version and the measurements: strip, rows, outline
+contrast, risk labels, equal layout. On macOS 14 and 15 it has only the standard panel and says so. The
+material pictures approximate the material: its live blur exists only on the screen.
 
 A changed `Package.resolved` and changed files in `Scripts/` are one change: they need a new commit
 of the app, with `Scripts/check.sh` passed. Review, the Merge train, packaging and a Deploy use only

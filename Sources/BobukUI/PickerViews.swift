@@ -1,15 +1,20 @@
 import SwiftUI
 
 /// Layout/highlight only. Apps retain native Button semantics, context menus and actions.
+/// `selected` fills the row; `focused` draws the keyboard focus outline over whatever fill there is.
+/// The two are independent, and neither changes the layout.
 public struct PickerRow<Content: View>: View {
     private let selected: Bool
+    private let focused: Bool
     private let palette: PickerPalette
     private let content: Content
     @State private var hovering = false
     @Environment(\.panelTextScale) private var scale
 
-    public init(selected: Bool, palette: PickerPalette, @ViewBuilder content: () -> Content) {
+    /// `focused` comes from the app, for example from its `@FocusState`; the row takes no focus itself.
+    public init(selected: Bool, focused: Bool = false, palette: PickerPalette, @ViewBuilder content: () -> Content) {
         self.selected = selected
+        self.focused = focused
         self.palette = palette
         self.content = content()
     }
@@ -18,11 +23,38 @@ public struct PickerRow<Content: View>: View {
         content
             .padding(.horizontal, PickerMetrics.rowInset)
             .frame(maxWidth: .infinity, minHeight: PickerMetrics.rowHeight * scale, alignment: .center)
-            .background(RoundedRectangle(cornerRadius: PickerMetrics.rowRadius)
-                .fill(Color(nsColor: selected ? palette.selection
-                             : palette.text.withAlphaComponent(hovering ? 0.06 : 0))))
+            .background(PickerRowFill(selected: selected, hovering: hovering, palette: palette))
+            .keyboardFocusOutline(focused, color: palette.text, cornerRadius: PickerMetrics.rowRadius)
             .contentShape(Rectangle())
             .onHover { hovering = $0 }
+    }
+}
+
+/// The fill of a row. It knows nothing of the keyboard focus.
+struct PickerRowFill: View {
+    let selected: Bool
+    let hovering: Bool
+    let palette: PickerPalette
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: PickerMetrics.rowRadius)
+            .fill(Color(nsColor: selected ? palette.selection : palette.text.withAlphaComponent(hovering ? 0.06 : 0)))
+    }
+}
+
+extension View {
+    /// The keyboard focus of the kit: a solid line inside the edge, so it differs from a fill by shape
+    /// and by the contrast of the text ink, not by hue. It takes no space and no clicks.
+    func keyboardFocusOutline(_ visible: Bool, color: NSColor, cornerRadius: CGFloat, inset: CGFloat = 0) -> some View {
+        overlay {
+            if visible {
+                RoundedRectangle(cornerRadius: max(0, cornerRadius - inset))
+                    .strokeBorder(Color(nsColor: color), lineWidth: PickerMetrics.focusLineWidth)
+                    .padding(inset)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
     }
 }
 

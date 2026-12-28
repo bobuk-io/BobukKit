@@ -342,8 +342,439 @@ import BobukUpdates
     return size
 }
 
+// MARK: Control panel: the standard surface and the system material of macOS 26
+
+/// The two surfaces of the same panel. Everything but the fill is shared.
+enum PanelSurface: String, CaseIterable {
+    case standard, material
+
+    enum Fill { case opaque, material }
+
+    /// The system material exists from macOS 26 on.
+    static var hasMaterial: Bool {
+        if #available(macOS 26, *) { true } else { false }
+    }
+
+    /// Reduce Transparency and an older system both give the opaque surface.
+    func fill(reduceTransparency: Bool, hasMaterial: Bool = PanelSurface.hasMaterial) -> Fill {
+        self == .material && hasMaterial && !reduceTransparency ? .material : .opaque
+    }
+}
+
+/// The optional animation of a moving focus outline: none with Reduce Motion.
+struct FocusMotion<Value: Equatable>: ViewModifier {
+    let value: Value
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    static func animation(reduceMotion: Bool) -> Animation? { reduceMotion ? nil : .easeOut(duration: 0.15) }
+
+    func body(content: Content) -> some View {
+        content.animation(Self.animation(reduceMotion: reduceMotion), value: value)
+    }
+}
+
+/// The accent rule and the border of `pickerPanel` over the system material. A veil of the panel color
+/// keeps the text readable on any ground; the tint of the material itself renders wrong offline.
+@available(macOS 26, *)
+struct MaterialSurface: View {
+    let palette: PickerPalette
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: PickerMetrics.panelRadius, style: .circular)
+        ZStack(alignment: .top) {
+            Color.clear.glassEffect(.regular, in: shape)
+            shape.fill(Color(nsColor: palette.surface).opacity(0.8))
+            Rectangle().fill(Color(nsColor: palette.accent)).frame(height: PickerMetrics.accentHeight)
+            shape.inset(by: PickerMetrics.borderWidth / 2)
+                .stroke(Color(nsColor: palette.border), lineWidth: PickerMetrics.borderWidth)
+        }
+        .clipShape(shape)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+struct PanelSurfaceModifier: ViewModifier {
+    let surface: PanelSurface
+    let palette: PickerPalette
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    func body(content: Content) -> some View {
+        if #available(macOS 26, *), surface.fill(reduceTransparency: reduceTransparency) == .material {
+            content.background(MaterialSurface(palette: palette))
+        } else {
+            content.pickerPanel(palette: palette)
+        }
+    }
+}
+
+/// Where the named parts of the panel were laid out.
+@MainActor final class PanelFrames {
+    static let space = "control-panel"
+    var parts: [String: CGRect] = [:]
+}
+
+/// One panel with every state of the shared components; only `surface` differs between the variants.
+struct ControlPanel: View {
+    struct Item: Identifiable {
+        let id: String
+        let alias: String
+        let title: String
+        var selected = false
+        var focused = false
+        var command: ShortcutHint?
+    }
+
+    // One description of a command serves its row, its button and its hint.
+    static let open = ShortcutHint("↩", "open", help: "Open the selected item")
+    static let copy = ShortcutHint("⌘D", "duplicate", help: "Duplicate the selected item")
+    static let reset = ShortcutHint("⌘R", "reset layout", role: .warning, help: "Reset the layout. Undo brings it back.")
+    static let delete = ShortcutHint("⌘⌫", "delete profile", role: .destructive, help: "Delete the profile for good")
+    static let close = ShortcutHint("esc", "close")
+    static let commands: [(hint: ShortcutHint, title: String, symbol: String)] = [
+        (open, "Open", "arrow.up.forward"), (copy, "Duplicate", "plus.square.on.square"),
+        (reset, "Reset layout", "exclamationmark.triangle"), (delete, "Delete profile", "trash"),
+    ]
+    static let items: [Item] = [
+        .init(id: "plain", alias: "HA", title: "Home Control"),
+        .init(id: "selected", alias: "NOTES", title: "Selected: Project Notes", selected: true),
+        .init(id: "focused", alias: "MAPS", title: "Keyboard focus: Map Layers", focused: true),
+        .init(id: "selected-focused", alias: "A-VERY-LONG-ALIAS", title: "Selected with focus: a long alias", selected: true, focused: true),
+        .init(id: "warning", alias: "⌘R", title: "Reset layout", command: reset),
+        .init(id: "destructive", alias: "⌘⌫", title: "Delete profile", command: delete),
+    ]
+    static let width: CGFloat = 520
+
+    let surface: PanelSurface
+    let palette: PickerPalette
+    let frames: PanelFrames
+    @Environment(\.panelTextScale) private var scale
+
+    var body: some View {
+        let badgeWidth = PickerMetrics.badgeWidth(for: Self.items.map(\.alias))
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8 * scale) {
+                PickerSearchField(text: .constant("pro"), placeholder: "Search", accessibilityLabel: "Search the control panel",
+                                  palette: palette)
+                GlyphButton(.reload, label: "Refresh", palette: palette) {}
+            }
+            .padding(16)
+            .modifier(Tracked(id: "search", frames: frames))
+            Divider()
+            VStack(spacing: 0) {
+                ForEach(Self.items) { item in
+                    PickerRow(selected: item.selected, focused: item.focused, palette: palette) {
+                        HStack(spacing: PickerMetrics.columnSpacing) {
+                            PickerBadge(item.alias, width: badgeWidth, palette: palette, emphasized: item.command == nil)
+                            Text(item.title).scaledFont(size: 13).lineLimit(1)
+                            Spacer(minLength: 0)
+                            if let command = item.command { risk(command, id: item.id) }
+                        }
+                    }
+                    .modifier(Tracked(id: "row " + item.id, frames: frames))
+                }
+            }
+            .modifier(FocusMotion(value: Self.items.filter(\.focused).map(\.id)))
+            .padding(.horizontal, 6).padding(.vertical, 4)
+            Divider()
+            HStack(spacing: 8 * scale) {
+                ForEach(Self.commands, id: \.hint) { command in
+                    Button {} label: { Label(command.title, systemImage: command.symbol) }
+                        .buttonStyle(QuietButtonStyle(palette: palette, prominent: command.hint == Self.open, role: command.hint.role))
+                        .help(command.hint.help ?? command.title)
+                        .accessibilityLabel(command.hint.accessibilityDescription)
+                        .modifier(Tracked(id: "button " + command.hint.action, frames: frames))
+                }
+            }
+            .padding(.horizontal, 16).padding(.top, 12)
+            ShortcutFooter(Self.commands.map(\.hint) + [Self.close], palette: palette, onSettings: {})
+                .padding(16)
+                .modifier(Tracked(id: "footer", frames: frames))
+        }
+        .foregroundStyle(Color(nsColor: palette.text))
+        .padding(.top, PickerMetrics.accentHeight)
+        .frame(width: Self.width * scale)
+        .modifier(PanelSurfaceModifier(surface: surface, palette: palette))
+        .coordinateSpace(.named(PanelFrames.space))
+    }
+
+    /// The word says the risk; the symbol and the color repeat it.
+    private func risk(_ command: ShortcutHint, id: String) -> some View {
+        HStack(spacing: 4 * scale) {
+            if let symbol = command.role.symbolName { Image(systemName: symbol).scaledFont(size: 11) }
+            MonoLabel(command.role == .warning ? "Warning" : "Destructive")
+        }
+        .foregroundStyle(Color(nsColor: palette.riskColor(for: command.role) ?? palette.secondary))
+        .modifier(Tracked(id: "risk " + id, frames: frames))
+    }
+
+    private struct Tracked: ViewModifier {
+        let id: String
+        let frames: PanelFrames
+        func body(content: Content) -> some View {
+            content.background(GeometryReader { proxy in
+                let _ = frames.parts[id] = proxy.frame(in: .named(PanelFrames.space))
+                Color.clear
+            })
+        }
+    }
+}
+
+/// How one picture of the panel is made.
+struct PanelShot: Hashable {
+    var surface: PanelSurface
+    var dark = false
+    var scale: CGFloat = 1
+    var reduceTransparency = false
+    var reduceMotion = false
+    var gray = false
+
+    var name: String {
+        ["control-panel", surface.rawValue, dark ? "dark" : "light", scale == 1 ? nil : "\(Int(scale * 100))",
+         reduceTransparency ? "reduced-transparency" : nil, reduceMotion ? "reduced-motion" : nil, gray ? "gray" : nil]
+            .compactMap { $0 }.joined(separator: "-") + ".png"
+    }
+
+    /// Every picture of one surface: both appearances at 100% and 200%, the two settings, and gray.
+    static func all(_ surface: PanelSurface) -> [PanelShot] {
+        [false, true].flatMap { dark in
+            [PanelShot(surface: surface, dark: dark), .init(surface: surface, dark: dark, scale: 2),
+             .init(surface: surface, dark: dark, reduceTransparency: true), .init(surface: surface, dark: dark, reduceMotion: true),
+             .init(surface: surface, dark: dark, gray: true), .init(surface: surface, dark: dark, scale: 2, gray: true)]
+        }
+    }
+}
+
+struct PanelRender {
+    static let margin: CGFloat = 24
+    static let pixels: CGFloat = 2
+    let shot: PanelShot
+    let bitmap: NSBitmapImageRep
+    let palette: PickerPalette
+    /// In points from the top left corner of the panel.
+    let frames: [String: CGRect]
+    let size: CGSize
+
+    /// The color at a point of the panel.
+    func color(_ x: CGFloat, _ y: CGFloat) -> RGB {
+        let x = Int((x + Self.margin) * Self.pixels), y = Int((y + Self.margin) * Self.pixels)
+        guard let data = bitmap.bitmapData, (0..<bitmap.pixelsWide).contains(x), (0..<bitmap.pixelsHigh).contains(y) else {
+            return RGB(r: 0, g: 0, b: 0)
+        }
+        // The bytes are sRGB; `colorAt` would read them as calibrated RGB.
+        let pixel = data + y * bitmap.bytesPerRow + x * 4
+        return RGB(r: Double(pixel[0]) / 255, g: Double(pixel[1]) / 255, b: Double(pixel[2]) / 255)
+    }
+
+    /// The best contrast of a text pixel in `frame` with the ground at the frame's left edge.
+    func textContrast(in frame: CGRect) -> Double {
+        let ground = color(frame.minX - 2, frame.midY)
+        var best = 1.0
+        for y in stride(from: frame.minY, to: frame.maxY, by: 0.5) {
+            for x in stride(from: frame.minX, to: frame.maxX, by: 0.5) { best = max(best, ground.contrast(with: color(x, y))) }
+        }
+        return best
+    }
+}
+
+/// Replaces every opaque pixel with the gray of the same WCAG luminance, so contrasts stay as they are.
+func removeColor(_ bitmap: NSBitmapImageRep) {
+    guard let data = bitmap.bitmapData else { return }
+    let linear = (0...255).map { value -> Double in RGB(r: Double(value) / 255, g: Double(value) / 255, b: Double(value) / 255).luminance }
+    // The nearest gray of 1024 luminance steps.
+    let grays = (0...1023).map { step -> UInt8 in
+        let v = Double(step) / 1023
+        return UInt8(((v <= 0.0031308 ? v * 12.92 : 1.055 * pow(v, 1 / 2.4) - 0.055) * 255).rounded())
+    }
+    for y in 0..<bitmap.pixelsHigh {
+        var pixel = data + y * bitmap.bytesPerRow
+        for _ in 0..<bitmap.pixelsWide {
+            let luminance = 0.2126 * linear[Int(pixel[0])] + 0.7152 * linear[Int(pixel[1])] + 0.0722 * linear[Int(pixel[2])]
+            let gray = grays[Int((luminance * 1023).rounded())]
+            pixel[0] = gray; pixel[1] = gray; pixel[2] = gray
+            pixel += 4
+        }
+    }
+}
+
+/// Draws the panel without a window on the screen. `cacheDisplay` draws the real views but not the
+/// system material, and `ImageRenderer` draws the material but not AppKit views: the picture is the
+/// ground with the material below, the content above. It approximates the material: the live blur and
+/// refraction exist only in the window server.
+@MainActor func renderPanel(_ shot: PanelShot) throws -> PanelRender {
+    let palette = ThemeTokens(colors: ThemePreset.amber.colors(dark: shot.dark)).pickerPalette()
+    let frames = PanelFrames()
+    let panel = ControlPanel(surface: shot.surface, palette: palette, frames: frames)
+        .environment(\.panelTextScale, shot.scale)
+        .environment(\._accessibilityReduceTransparency, shot.reduceTransparency)
+        .environment(\._accessibilityReduceMotion, shot.reduceMotion)
+        .environment(\.colorScheme, shot.dark ? .dark : .light)
+    let hosting = NSHostingView(rootView: panel.padding(PanelRender.margin))
+    let size = hosting.fittingSize
+    let window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: .borderless, backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.isOpaque = false
+    window.backgroundColor = .clear
+    window.colorSpace = .sRGB // the same pixels on every display
+    window.appearance = NSAppearance(named: shot.dark ? .darkAqua : .aqua)
+    window.contentView = hosting
+    defer { window.close() }
+    hosting.setFrameSize(size)
+    hosting.layoutSubtreeIfNeeded()
+
+    func bitmap() throws -> NSBitmapImageRep {
+        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width * PanelRender.pixels),
+                                         pixelsHigh: Int(size.height * PanelRender.pixels), bitsPerSample: 8, samplesPerPixel: 4,
+                                         hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)?
+            .retagging(with: .sRGB) else { throw CocoaError(.fileWriteUnknown) }
+        rep.size = size
+        return rep
+    }
+    let content = try bitmap()
+    hosting.cacheDisplay(in: hosting.bounds, to: content)
+
+    let ground = ImageRenderer(content: ZStack {
+        LinearGradient(colors: shot.dark ? [.indigo, .black, .teal] : [.cyan, .white, .orange], startPoint: .topLeading, endPoint: .bottomTrailing)
+        if #available(macOS 26, *), shot.surface.fill(reduceTransparency: shot.reduceTransparency) == .material {
+            MaterialSurface(palette: palette).padding(PanelRender.margin)
+        }
+    }
+    .frame(width: size.width, height: size.height)
+    .environment(\.colorScheme, shot.dark ? .dark : .light))
+    ground.scale = PanelRender.pixels
+    guard let groundImage = ground.cgImage, let contentImage = content.cgImage else { throw CocoaError(.fileWriteUnknown) }
+    let result = try bitmap()
+    guard let context = NSGraphicsContext(bitmapImageRep: result) else { throw CocoaError(.fileWriteUnknown) }
+    let bounds = CGRect(origin: .zero, size: size)
+    context.cgContext.draw(groundImage, in: bounds)
+    context.cgContext.draw(contentImage, in: bounds)
+    context.flushGraphics()
+    if shot.gray { removeColor(result) }
+    return PanelRender(shot: shot, bitmap: result, palette: palette, frames: frames.parts,
+                       size: CGSize(width: size.width - 2 * PanelRender.margin, height: size.height - 2 * PanelRender.margin))
+}
+
+/// Measures one picture. `faults` is empty when the panel keeps its promises.
+@MainActor func inspect(_ render: PanelRender) -> (lines: [String], faults: [String]) {
+    let shot = render.shot
+    var lines: [String] = [], faults: [String] = []
+    func check(_ good: Bool, _ text: String) {
+        lines.append("\(good ? "ok  " : "FAIL") \(shot.name): \(text)")
+        if !good { faults.append("\(shot.name): \(text)") }
+    }
+    func number(_ value: Double) -> String { String(format: "%.2f", value) }
+
+    if !shot.gray, let accent = render.palette.accent.rgb {
+        let seen = [0.25, 0.5, 0.75].map { render.color(render.size.width * $0, 1) }
+        check(seen.allSatisfy { max(abs($0.r - accent.r), abs($0.g - accent.g), abs($0.b - accent.b)) < 0.03 }, "branded strip \(seen[1].hex)")
+    }
+    let rows = ControlPanel.items.compactMap { render.frames["row " + $0.id] }
+    let height = PickerMetrics.rowHeight * shot.scale
+    check(rows.count == ControlPanel.items.count && rows.allSatisfy { abs($0.height - height) < 0.01 }
+        && zip(rows, rows.dropFirst()).allSatisfy { abs($1.minY - $0.maxY) < 0.01 }, "\(rows.count) rows of \(Int(height)) pt without gaps")
+    var fills: [String: RGB] = [:]
+    for (item, row) in zip(ControlPanel.items, rows) {
+        let edge = render.color(row.minX + 1, row.midY), fill = render.color(row.minX + 5, row.midY)
+        fills[item.id] = fill
+        let contrast = edge.contrast(with: fill)
+        if item.focused { check(contrast >= 3, "\(item.id): outline to fill \(number(contrast)):1") }
+        else { check(contrast < 1.1, "\(item.id): no outline") }
+    }
+    if let plain = fills["plain"], let selected = fills["selected"], let both = fills["selected-focused"] {
+        check(plain.contrast(with: selected) > 1.05, "selection fill to panel \(number(plain.contrast(with: selected))):1")
+        check(both.contrast(with: selected) < 1.1, "focus keeps the selection fill")
+    }
+    for id in ["warning", "destructive"] {
+        guard let frame = render.frames["risk " + id] else { check(false, "no risk label \(id)"); continue }
+        let contrast = render.textContrast(in: frame)
+        check(contrast >= 4.5 && CGRect(origin: .zero, size: render.size).contains(frame),
+              "risk label \(id) \(Int(frame.width))×\(Int(frame.height)) pt, \(number(contrast)):1")
+    }
+    return (lines, faults)
+}
+
+/// Both variants have the same size and the same frame for every part.
+func layoutDifferences(_ a: PanelRender, _ b: PanelRender) -> [String] {
+    var result: [String] = a.size == b.size ? [] : ["size \(a.size) and \(b.size)"]
+    for id in Set(a.frames.keys).union(b.frames.keys).sorted() where a.frames[id] != b.frames[id] { result.append(id) }
+    return result
+}
+
+/// Renders the panel in every variant of this runtime and compares the variants.
+@MainActor func renderControlPanels(to output: URL) throws {
+    var lines = ["macOS \(ProcessInfo.processInfo.operatingSystemVersionString)",
+                 PanelSurface.hasMaterial ? "The material is an offline approximation: no live blur or refraction."
+                                          : "The system material needs macOS 26: this runtime has only the standard panel."]
+    var faults: [String] = []
+    func note(_ good: Bool, _ text: String) {
+        lines.append("\(good ? "ok  " : "FAIL") \(text)")
+        if !good { faults.append(text) }
+    }
+    var standard: [PanelRender] = []
+    for surface in PanelSurface.allCases where surface == .standard || PanelSurface.hasMaterial {
+        for (index, shot) in PanelShot.all(surface).enumerated() {
+            let render = try renderPanel(shot)
+            guard let data = render.bitmap.representation(using: .png, properties: [:]) else { throw CocoaError(.fileWriteUnknown) }
+            let url = output.appendingPathComponent(shot.name)
+            try data.write(to: url)
+            print(url.path)
+            let result = inspect(render)
+            lines += result.lines
+            faults += result.faults
+            guard surface == .material else { standard.append(render); continue }
+            let twin = standard[index]
+            let differences = layoutDifferences(twin, render)
+            note(differences.isEmpty, "\(shot.name) has the layout of \(twin.shot.name) \(differences.joined(separator: ", "))")
+            let same = twin.bitmap.tiffRepresentation == render.bitmap.tiffRepresentation
+            if shot.reduceTransparency { note(same, "\(shot.name) is opaque: the same pixels as \(twin.shot.name)") }
+            else { note(!same, "\(shot.name) shows the material") }
+        }
+    }
+    try Data((lines.joined(separator: "\n") + "\n").utf8).write(to: output.appendingPathComponent(GalleryOutput.comparison))
+    if !faults.isEmpty { throw GalleryFault(text: "The control panel is wrong:\n" + faults.joined(separator: "\n")) }
+}
+
+struct GalleryFault: Error, CustomStringConvertible {
+    let text: String
+    var description: String { text }
+}
+
+/// The files a finished gallery has.
+enum GalleryOutput {
+    static let comparison = "control-panel-comparison.txt"
+    static let themes = ["amber", "catppuccin", "kanagawa", "flexoki"]
+
+    static func required(hasMaterial: Bool = PanelSurface.hasMaterial) -> [String] {
+        var names = ["toast-running", "toast-completed", "chat-light-150", "reply-light-150", "agent-settings-light"]
+        for side in ["light", "dark"] {
+            names += ["picker-\(side)-340", "picker-\(side)-560"]
+            names += ["window", "chat", "chat-restored", "reply", "toasts"].map { "\($0)-\(side)" }
+            names += themes.map { "theme-\($0)-\(side)" }
+        }
+        let panels = PanelSurface.allCases.filter { $0 == .standard || hasMaterial }.flatMap(PanelShot.all)
+        return names.map { $0 + ".png" } + panels.map(\.name) + [comparison]
+    }
+
+    /// Files that are absent, empty or no pictures.
+    static func missing(in folder: URL, hasMaterial: Bool = PanelSurface.hasMaterial) -> [String] {
+        required(hasMaterial: hasMaterial).filter { name in
+            guard let data = try? Data(contentsOf: folder.appendingPathComponent(name)), !data.isEmpty else { return true }
+            return name.hasSuffix(".png") && NSBitmapImageRep(data: data) == nil
+        }
+    }
+
+    /// Removes the pictures of an earlier run, also those of a newer system: they prove nothing about this one.
+    static func clear(_ folder: URL) throws {
+        for name in required(hasMaterial: true) {
+            let url = folder.appendingPathComponent(name)
+            if FileManager.default.fileExists(atPath: url.path) { try FileManager.default.removeItem(at: url) }
+        }
+    }
+}
+
 let output = URL(fileURLWithPath: CommandLine.arguments.dropFirst().first ?? "/tmp/bobukkit-gallery", isDirectory: true)
 try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+try GalleryOutput.clear(output)
 try MainActor.assumeIsolated {
     _ = NSApplication.shared
     for dark in [false, true] {
@@ -357,7 +788,7 @@ try MainActor.assumeIsolated {
     let completed = try renderToast(indicator: .success, message: "Backup Photos", dark: false,
                                     output: output.appendingPathComponent("toast-completed.png"))
     precondition(running == completed, "toast capsule size changed with its indicator")
-    for id in ["amber", "catppuccin", "kanagawa", "flexoki"] {
+    for id in GalleryOutput.themes {
         if let preset = ThemePreset.named(id) {
             try renderThemedSettings(preset: preset, dark: true, output: output.appendingPathComponent("theme-\(id)-dark.png"))
             try renderThemedSettings(preset: preset, dark: false, output: output.appendingPathComponent("theme-\(id)-light.png"))
@@ -387,4 +818,15 @@ try MainActor.assumeIsolated {
         try renderToasts(preset: amber, dark: false, output: output.appendingPathComponent("toasts-light.png"))
         try renderToasts(preset: amber, dark: true, output: output.appendingPathComponent("toasts-dark.png"))
     }
+    do { try renderControlPanels(to: output) } catch {
+        FileHandle.standardError.write(Data("\(error)\n".utf8))
+        exit(1)
+    }
 }
+let missing = GalleryOutput.missing(in: output)
+if !missing.isEmpty {
+    FileHandle.standardError.write(Data("Missing gallery output: \(missing.joined(separator: ", "))\n".utf8))
+    exit(1)
+}
+print("macOS \(ProcessInfo.processInfo.operatingSystemVersionString): \(GalleryOutput.required().count) files"
+    + (PanelSurface.hasMaterial ? "" : "; the material variant needs macOS 26"))

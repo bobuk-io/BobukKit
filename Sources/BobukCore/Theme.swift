@@ -509,6 +509,9 @@ public struct ThemeTokens: Equatable, Hashable, Sendable {
     public let accentSurface: RGB
     /// Readable destructive/error ink.
     public let danger: RGB
+    /// Readable ink of a command that needs attention but destroys nothing. Always derived: saved
+    /// themes have no warning color, so older theme JSON stays as it is.
+    public let warning: RGB
     /// True when `accent` has less than 3:1 contrast against `panel`.
     public let lowAccentContrast: Bool
     /// True when `ink` has less than 4.5:1 contrast against `panel`.
@@ -558,6 +561,7 @@ public struct ThemeTokens: Equatable, Hashable, Sendable {
                 link customLink: RGB? = nil,
                 success customSuccess: RGB? = nil,
                 danger customDanger: RGB? = nil,
+                warning customWarning: RGB? = nil,
                 isTinted: Bool = false) {
         self.isTinted = isTinted
         let autoInk = Self.ink(on: panel)
@@ -588,12 +592,8 @@ public struct ThemeTokens: Equatable, Hashable, Sendable {
         self.successSurface = panel.mixed(with: self.success, darkSurface ? 0.20 : 0.14)
         self.accentSurface = panel.mixed(with: accent, darkSurface ? 0.24 : 0.16)
 
-        if let customDanger {
-            self.danger = customDanger
-        } else {
-            let rawDanger = darkSurface ? RGB(hex: 0xE57A6D) : RGB(hex: 0xB53D32)
-            self.danger = Self.ensureContrast(rawDanger, on: panel, fallbackInk: autoInk, minimum: 4.5)
-        }
+        self.danger = customDanger ?? Self.danger(on: panel)
+        self.warning = customWarning ?? Self.warning(on: panel)
 
         self.lowAccentContrast = panel.contrast(with: accent) < 3
         self.lowInkContrast = panel.contrast(with: resolvedInk) < 4.5
@@ -618,6 +618,21 @@ public struct ThemeTokens: Equatable, Hashable, Sendable {
     /// Panel border color, strengthened when macOS Increase Contrast is enabled.
     public func border(increasedContrast: Bool) -> RGB {
         increasedContrast ? panel.mixed(with: ink, 0.52) : line
+    }
+
+    /// The destructive ink derived for a surface: 4.5:1 on `panel`, or the text ink where no color reaches that.
+    public static func danger(on panel: RGB) -> RGB {
+        risk(on: panel, light: RGB(hex: 0xB53D32), dark: RGB(hex: 0xE57A6D))
+    }
+
+    /// The warning ink derived for a surface: 4.5:1 on `panel`, or the text ink where no color reaches that.
+    public static func warning(on panel: RGB) -> RGB {
+        risk(on: panel, light: RGB(hex: 0x855600), dark: RGB(hex: 0xEDB84C))
+    }
+
+    private static func risk(on panel: RGB, light: RGB, dark: RGB) -> RGB {
+        let ink = ink(on: panel)
+        return ensureContrast(ink == lightInk ? dark : light, on: panel, fallbackInk: ink, minimum: 4.5)
     }
 
     /// Nudges a semantic color toward `fallbackInk` until it reaches readable contrast on `panel`.

@@ -27,7 +27,8 @@ let package = Package(
         .target(name: "BobukTestSupport", dependencies: ["BobukCore"], swiftSettings: v5),
         .testTarget(name: "BobukCoreTests", dependencies: ["BobukCore", "BobukTestSupport"], swiftSettings: v5),
         .testTarget(name: "BobukSystemTests", dependencies: ["BobukSystem", "BobukTestSupport"], swiftSettings: v5),
-        .testTarget(name: "BobukUITests", dependencies: ["BobukUI", "BobukTestSupport"], swiftSettings: v5),
+        // The gallery is a dependency for the tests of its own rules: fallback, animation, required files.
+        .testTarget(name: "BobukUITests", dependencies: ["BobukUI", "BobukTestSupport", "BobukUIGallery"], swiftSettings: v5),
         .testTarget(name: "BobukUpdatesTests", dependencies: ["BobukUpdates", "BobukTestSupport"], swiftSettings: v5),
         .executableTarget(name: "BobukUIGallery", dependencies: ["BobukUI", "BobukUpdates"], path: "Examples/Gallery",
                           swiftSettings: v5),
