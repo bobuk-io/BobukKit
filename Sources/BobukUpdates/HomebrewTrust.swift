@@ -35,7 +35,7 @@ public enum HomebrewTrust {
                 do {
                     try process.run()
                 } catch {
-                    continuation.resume(returning: Result(exitCode: -1, output: "Could not run \(brew.path): \(error.localizedDescription)"))
+                    continuation.resume(returning: Result(exitCode: -1, output: L("Could not run \(brew.path): \(error.localizedDescription)")))
                     return
                 }
                 let data = pipe.fileHandleForReading.readDataToEndOfFile()

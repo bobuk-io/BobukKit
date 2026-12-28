@@ -37,17 +37,17 @@ public final class HomebrewUpdateModel {
 
     public var title: String {
         switch trust {
-        case .needed(let cask): return "Homebrew does not trust \(cask) yet."
-        case .running(let cask): return "Trusting \(cask)…"
-        case .failed(let cask, let code): return "Homebrew could not trust \(cask) (brew exit code \(code))."
+        case .needed(let cask): return L("Homebrew does not trust \(cask) yet.")
+        case .running(let cask): return L("Trusting \(cask)…")
+        case .failed(let cask, let code): return L("Homebrew could not trust \(cask) (brew exit code \(code)).")
         case .none: break
         }
         return switch phase {
-        case .running: "Updating \(appName) via Homebrew…"
-        case .finished(.upgraded): restarting ? "\(appName) was updated. Restarting…" : "\(appName) was updated."
-        case .finished(.upToDate): "\(appName) is already up to date."
-        case .finished(.failed(let code, _)): "The update failed (brew exit code \(code))."
-        case .finished(.cancelled): "The update was cancelled."
+        case .running: L("Updating \(appName) via Homebrew…")
+        case .finished(.upgraded): restarting ? L("\(appName) was updated. Restarting…") : L("\(appName) was updated.")
+        case .finished(.upToDate): L("\(appName) is already up to date.")
+        case .finished(.failed(let code, _)): L("The update failed (brew exit code \(code)).")
+        case .finished(.cancelled): L("The update was cancelled.")
         }
     }
 
@@ -211,7 +211,7 @@ public final class HomebrewUpdateWindowController: NSObject, NSWindowDelegate {
         let window = ChromeWindow(contentRect: NSRect(x: 0, y: 0, width: 620, height: 420),
                                   style: initialStyle, showsTitle: true)
         if let theme { window.bindTheme(theme) }
-        window.title = "Update \(app.displayName) via Homebrew"
+        window.title = L("Update \(app.displayName) via Homebrew")
         window.minSize = NSSize(width: 520, height: 340)
         window.delegate = self
         window.setContent(HomebrewUpdateView(model: model, notice: app.keptNotice, palette: palette, theme: theme,
@@ -244,7 +244,7 @@ struct HomebrewUpdateView: View {
                     .foregroundStyle(Color(nsColor: model.isBusy || model.succeeded ? current.text : current.accent))
             }
             if case .needed(let cask) = model.trust {
-                Text("Homebrew loads apps from taps other than its own only after you trust them, and \(cask) is not trusted on this Mac yet. Trusting it lets Homebrew load only this cask, now and for later updates. \(model.appName) then runs brew trust --cask \(cask) and updates.")
+                Text(L("Homebrew loads apps from taps other than its own only after you trust them, and \(cask) is not trusted on this Mac yet. Trusting it lets Homebrew load only this cask, now and for later updates. \(model.appName) then runs brew trust --cask \(cask) and updates."))
                     .font(.callout).fixedSize(horizontal: false, vertical: true)
             }
             Text(model.command)
@@ -253,7 +253,7 @@ struct HomebrewUpdateView: View {
                 .background(Color(nsColor: current.text).opacity(0.07), in: RoundedRectangle(cornerRadius: 4))
             ScrollViewReader { proxy in
                 ScrollView {
-                    Text(model.output.isEmpty ? "Waiting for brew…" : model.output)
+                    Text(model.output.isEmpty ? L("Waiting for brew…") : model.output)
                         .font(.system(size: 11, design: .monospaced)).textSelection(.enabled)
                         .foregroundStyle(Color(nsColor: model.output.isEmpty ? current.secondary : current.text))
                         .frame(maxWidth: .infinity, alignment: .leading).padding(6)
@@ -263,18 +263,18 @@ struct HomebrewUpdateView: View {
                 .onChange(of: model.output) { proxy.scrollTo("end", anchor: .bottom) }
             }
             HStack {
-                Text("Only \(model.appName) is updated. \(notice)")
+                Text(L("Only \(model.appName) is updated. \(notice)"))
                     .font(.caption).foregroundStyle(Color(nsColor: current.secondary))
                 Spacer()
                 if model.phase == .running {
-                    Button("Cancel", action: cancel)
+                    Button(L("Cancel"), action: cancel)
                 } else if case .needed = model.trust {
-                    Button("Close", action: close)
-                    Button("Trust and Update", action: trust).keyboardShortcut(.defaultAction)
+                    Button(L("Close"), action: close)
+                    Button(L("Trust and Update"), action: trust).keyboardShortcut(.defaultAction)
                 } else if case .running = model.trust {
                     EmptyView()
                 } else if !model.restarting {
-                    Button("Close", action: close).keyboardShortcut(.defaultAction)
+                    Button(L("Close"), action: close).keyboardShortcut(.defaultAction)
                 }
             }
         }

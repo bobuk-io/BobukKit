@@ -2,6 +2,7 @@
 // and making an accessory app frontmost. Use these instead of calling the frameworks directly.
 import AppKit
 import ApplicationServices
+import BobukCore
 import ServiceManagement
 
 @MainActor
@@ -28,7 +29,7 @@ public enum LoginItem {
             try set(enabled, openSettingsIfNeeded: openSettingsIfNeeded)
             return nil
         } catch {
-            return "Launch at login: \(error.localizedDescription)"
+            return L("Launch at login: \(error.localizedDescription)")
         }
     }
 }

@@ -96,20 +96,20 @@ public struct ThemePreview: View {
                 HStack(spacing: 6) {
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 4) {
-                            Text("Title")
+                            Text(L("Title"))
                                 .font(.system(size: 11, weight: .semibold))
                                 .foregroundStyle(tokens.inkColor)
-                            Text("link")
+                            Text(L("link"))
                                 .font(.system(size: 10, weight: .medium))
                                 .underline()
                                 .foregroundStyle(tokens.linkColor)
                         }
-                        Text("Secondary text")
+                        Text(L("Secondary text"))
                             .font(.system(size: 9))
                             .foregroundStyle(tokens.mutedColor)
                     }
                     Spacer(minLength: 6)
-                    Text("KEY")
+                    Text(verbatim: "KEY")
                         .font(.system(size: 9, weight: .semibold, design: .monospaced))
                         .foregroundStyle(tokens.keyInkColor)
                         .padding(.horizontal, 6)
@@ -122,7 +122,7 @@ public struct ThemePreview: View {
                 .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(tokens.strokeColor, lineWidth: 0.75))
 
                 HStack(spacing: 6) {
-                    Text("Selected row")
+                    Text(L("Selected row"))
                         .font(.system(size: 9.5, weight: .medium))
                         .foregroundStyle(tokens.inkColor)
                     Spacer(minLength: 4)
@@ -149,19 +149,19 @@ private struct ThemeRoleSpec: Identifiable {
     var id: ThemeColorRole { role }
 
     static let core: [ThemeRoleSpec] = [
-        .init(role: .panel, title: "Panel"),
-        .init(role: .accent, title: "Accent"),
-        .init(role: .ink, title: "Text"),
+        .init(role: .panel, title: L("Panel")),
+        .init(role: .accent, title: L("Accent")),
+        .init(role: .ink, title: L("Text")),
     ]
 
     static let advanced: [ThemeRoleSpec] = [
-        .init(role: .surface, title: "Surface"),
-        .init(role: .muted, title: "Muted text"),
-        .init(role: .border, title: "Border"),
-        .init(role: .selection, title: "Selection"),
-        .init(role: .link, title: "Link"),
-        .init(role: .success, title: "Success"),
-        .init(role: .danger, title: "Danger"),
+        .init(role: .surface, title: L("Surface")),
+        .init(role: .muted, title: L("Muted text")),
+        .init(role: .border, title: L("Border")),
+        .init(role: .selection, title: L("Selection")),
+        .init(role: .link, title: L("Link")),
+        .init(role: .success, title: L("Success")),
+        .init(role: .danger, title: L("Danger")),
     ]
 }
 
@@ -241,23 +241,23 @@ private struct ThemeRoleSpec: Identifiable {
         let bindings = ThemeBindings(theme: theme, presets: presets, editingDark: activeEditingDark)
         let editedTokens = bindings.tokens
         Group {
-            Picker("Mode", selection: $theme.appearance) {
+            Picker(L("Mode"), selection: $theme.appearance) {
                 ForEach(offeredAppearances) { choice in
                     Text(choice.title).tag(choice)
                 }
             }
             .pickerStyle(.segmented)
 
-            LabeledContent("Theme") {
+            LabeledContent(L("Theme")) {
                 HStack(spacing: 10) {
                     ThemeSwatchStrip(tokens: editedTokens)
-                    Picker("Theme", selection: bindings.presetSelection) {
+                    Picker(L("Theme"), selection: bindings.presetSelection) {
                         ForEach(presets) { preset in
                             Text(preset.title).tag(preset.id)
                         }
                         if bindings.colors.preset == ThemeColors.customPresetID {
                             Divider()
-                            Text("Custom").tag(ThemeColors.customPresetID)
+                            Text(L("Custom")).tag(ThemeColors.customPresetID)
                         }
                     }
                     .labelsHidden()
@@ -267,9 +267,9 @@ private struct ThemeRoleSpec: Identifiable {
 
             if showsCustomColors {
                 if theme.appearance == .system {
-                    Picker("Customize", selection: $editingDark) {
-                        Text("Light").tag(false)
-                        Text("Dark").tag(true)
+                    Picker(L("Customize"), selection: $editingDark) {
+                        Text(L("Light")).tag(false)
+                        Text(L("Dark")).tag(true)
                     }
                     .pickerStyle(.segmented)
                 }
@@ -278,7 +278,7 @@ private struct ThemeRoleSpec: Identifiable {
                     colorRow(spec, bindings: bindings)
                 }
 
-                DisclosureGroup("More colors", isExpanded: $showMoreColors) {
+                DisclosureGroup(L("More colors"), isExpanded: $showMoreColors) {
                     ForEach(ThemeRoleSpec.advanced) { spec in
                         colorRow(spec, bindings: bindings)
                     }
@@ -286,25 +286,25 @@ private struct ThemeRoleSpec: Identifiable {
                 .disclosureGroupStyle(.fullRow)
             }
 
-            LabeledContent("Preview") {
+            LabeledContent(L("Preview")) {
                 ThemePreview(tokens: editedTokens)
             }
 
             if editedTokens.lowAccentContrast {
-                Label("The accent color is hard to see on this panel.", systemImage: "exclamationmark.triangle")
+                Label(L("The accent color is hard to see on this panel."), systemImage: "exclamationmark.triangle")
                     .font(.caption)
                     .foregroundStyle(editedTokens.dangerColor)
             }
 
             if editedTokens.lowInkContrast {
-                Label("The text color has low contrast on this panel.", systemImage: "exclamationmark.triangle")
+                Label(L("The text color has low contrast on this panel."), systemImage: "exclamationmark.triangle")
                     .font(.caption)
                     .foregroundStyle(editedTokens.dangerColor)
             }
 
             HStack {
                 Spacer()
-                Button("Reset to \(theme.defaultPreset.title)") {
+                Button(L("Reset to \(theme.defaultPreset.title)")) {
                     theme.resetPalette()
                 }
                 .disabled(theme.isDefaultPalette)
@@ -323,11 +323,11 @@ private struct ThemeRoleSpec: Identifiable {
         LabeledContent(spec.title) {
             HStack(spacing: 8) {
                 if bindings.canResetToAuto(spec.role) {
-                    Button("Auto") { bindings.resetToAuto(spec.role) }
+                    Button(L("Auto")) { bindings.resetToAuto(spec.role) }
                         .buttonStyle(.borderless)
                         .font(.caption)
                         .foregroundStyle(theme.tokens.mutedColor)
-                        .help("Use automatic contrast-matched color")
+                        .help(L("Use automatic contrast-matched color"))
                 }
                 ColorPicker(spec.title, selection: bindings.colorBinding(for: spec.role), supportsOpacity: false)
                     .labelsHidden()
@@ -351,12 +351,12 @@ private struct ThemeRoleSpec: Identifiable {
     @State private var showMoreColors = false
 
     public init(theme: ThemeStore,
-                title: String = "Appearance",
+                title: String? = nil,
                 offeredAppearances: [AppearanceChoice] = AppearanceChoice.allCases,
                 presets: [ThemePreset] = ThemePreset.all,
                 showsCustomColors: Bool = true) {
         self.theme = theme
-        self.title = title
+        self.title = title ?? L("Appearance")
         self.offeredAppearances = offeredAppearances
         self.presets = presets
         self.showsCustomColors = showsCustomColors
@@ -398,11 +398,11 @@ private struct ThemeRoleSpec: Identifiable {
                 .foregroundStyle(theme.tokens.inkColor)
             Spacer(minLength: 8)
             if bindings.canResetToAuto(spec.role) {
-                Button("Auto") { bindings.resetToAuto(spec.role) }
+                Button(L("Auto")) { bindings.resetToAuto(spec.role) }
                     .buttonStyle(.plain)
                     .font(.system(size: 11))
                     .foregroundStyle(theme.tokens.mutedColor)
-                    .help("Use automatic contrast-matched color")
+                    .help(L("Use automatic contrast-matched color"))
             }
             ColorPicker(spec.title, selection: bindings.colorBinding(for: spec.role), supportsOpacity: false)
                 .labelsHidden()
@@ -416,8 +416,8 @@ private struct ThemeRoleSpec: Identifiable {
         let editedTokens = bindings.tokens
 
         ThemedSection(title, tokens: tokens) {
-            row("Mode") {
-                Picker("Mode", selection: $theme.appearance) {
+            row(L("Mode")) {
+                Picker(L("Mode"), selection: $theme.appearance) {
                     ForEach(offeredAppearances) { choice in
                         Text(choice.title).tag(choice)
                     }
@@ -429,16 +429,16 @@ private struct ThemeRoleSpec: Identifiable {
 
             Rectangle().fill(tokens.strokeColor).frame(height: 1)
 
-            row("Theme") {
+            row(L("Theme")) {
                 HStack(spacing: 8) {
                     ThemeSwatchStrip(tokens: editedTokens)
-                    Picker("Theme", selection: bindings.presetSelection) {
+                    Picker(L("Theme"), selection: bindings.presetSelection) {
                         ForEach(presets) { preset in
                             Text(preset.title).tag(preset.id)
                         }
                         if bindings.colors.preset == ThemeColors.customPresetID {
                             Divider()
-                            Text("Custom").tag(ThemeColors.customPresetID)
+                            Text(L("Custom")).tag(ThemeColors.customPresetID)
                         }
                     }
                     .labelsHidden()
@@ -448,10 +448,10 @@ private struct ThemeRoleSpec: Identifiable {
 
             if showsCustomColors {
                 if theme.appearance == .system {
-                    row("Customize") {
-                        Picker("Customize", selection: $editingDark) {
-                            Text("Light").tag(false)
-                            Text("Dark").tag(true)
+                    row(L("Customize")) {
+                        Picker(L("Customize"), selection: $editingDark) {
+                            Text(L("Light")).tag(false)
+                            Text(L("Dark")).tag(true)
                         }
                         .labelsHidden()
                         .pickerStyle(.segmented)
@@ -483,7 +483,7 @@ private struct ThemeRoleSpec: Identifiable {
                         }
                     }
                 } label: {
-                    Text("More colors")
+                    Text(L("More colors"))
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(tokens.mutedColor)
                 }
@@ -492,25 +492,25 @@ private struct ThemeRoleSpec: Identifiable {
 
             Rectangle().fill(tokens.strokeColor).frame(height: 1)
 
-            row("Preview") {
+            row(L("Preview")) {
                 ThemePreview(tokens: editedTokens)
             }
 
             if editedTokens.lowAccentContrast {
-                Label("The accent color is hard to see on this panel.", systemImage: "exclamationmark.triangle")
+                Label(L("The accent color is hard to see on this panel."), systemImage: "exclamationmark.triangle")
                     .font(.caption)
                     .foregroundStyle(editedTokens.dangerColor)
             }
 
             if editedTokens.lowInkContrast {
-                Label("The text color has low contrast on this panel.", systemImage: "exclamationmark.triangle")
+                Label(L("The text color has low contrast on this panel."), systemImage: "exclamationmark.triangle")
                     .font(.caption)
                     .foregroundStyle(editedTokens.dangerColor)
             }
 
             HStack {
                 Spacer()
-                Button("Reset to \(theme.defaultPreset.title)") {
+                Button(L("Reset to \(theme.defaultPreset.title)")) {
                     theme.resetPalette()
                 }
                 .buttonStyle(QuietButtonStyle(palette: palette, height: 26))

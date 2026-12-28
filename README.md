@@ -60,6 +60,9 @@ package: `.build/checkouts/BobukKit/` (`Vendor/BobukKit/` before the app's migra
 | App ↔ command-line companion IPC | `MessagePortServer`, `MessagePortClient` (`sendTimeout`, `waitForServer(keepWaiting:)`) | BobukCore |
 | The real `.app`, version, resource bundles without `Bundle.module` (also under `swift test`) | `AppBundle` | BobukCore |
 | Logging | `BobukLog.logger("category")` | BobukCore |
+| An app in several languages: English in the code, plural forms, one check for missing translations | `Phrase`, `Speech(bundle:)`, `AppLanguage`, `Scripts/release/localize.py` | BobukCore / scripts |
+| Sizes and time spans in words (64.2 GB, 7 months; 64,2 ГБ, 7 месяцев) | `Amount.size(_:)`, `Amount.span(days:)` | BobukCore |
+| The menu bar with the standard items, translated | `MainMenu(app:target:settings:)`, `file`, `edit`, `view`, `menu`, `window`, `install()` | BobukUI |
 | Sparkle or Homebrew updates, the brew progress window (asks to `brew trust` the cask when Homebrew refuses it) | `UpdateService.detect(app:makeSparkle:)`, `HomebrewLaunch`, `HomebrewTrust` | BobukUpdates |
 | Test folders, fake executables and `.app` bundles, isolated defaults | `TemporaryDirectory`, `IsolatedDefaults`, `VersionFile` | BobukTestSupport |
 | Signing, notarization, GitHub release with the appcast, cask, site deploy; version bump with `prepare.sh` | `ReleaseKit/` (copied to `Scripts/release`) | scripts |
@@ -76,6 +79,8 @@ package: `.build/checkouts/BobukKit/` (`Vendor/BobukKit/` before the app's migra
   Identical colors across apps belong in `BobukColors`.
 - Use native Buttons with accessibility labels; strip buttons are accessibility buttons with
   the shortcut in their label ("Close · ⌘W"). Decorative glyphs are hidden from accessibility.
+- The kit's own texts follow the language of the app (`AppLanguage`): English, Russian or Ukrainian when
+  the app declares it in `CFBundleLocalizations`, else English. An app passes a title of its own translated.
 - No automatic focus stealing, synthetic key events or animation beyond the chrome color fade.
 
 ## Products

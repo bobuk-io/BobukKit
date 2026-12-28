@@ -1,5 +1,6 @@
 // Light/dark colors from hex values, the shared bobuk-io amber palette and the app-wide
 // appearance choice. Apps keep their own colors where they differ; identical values live here.
+import BobukCore
 import AppKit
 import SwiftUI
 
@@ -58,9 +59,9 @@ public enum AppearanceChoice: String, CaseIterable, Codable, Identifiable, Senda
     public var id: String { rawValue }
     public var title: String {
         switch self {
-        case .system: "System"
-        case .light: "Light"
-        case .dark: "Dark"
+        case .system: L("System")
+        case .light: L("Light")
+        case .dark: L("Dark")
         }
     }
 

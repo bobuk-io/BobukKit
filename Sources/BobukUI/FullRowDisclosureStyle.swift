@@ -1,3 +1,4 @@
+import BobukCore
 import SwiftUI
 
 /// A disclosure whose whole header row opens and closes it. The automatic macOS style reacts only to
@@ -35,7 +36,7 @@ private struct FullRowDisclosure: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityValue(configuration.isExpanded ? "Expanded" : "Collapsed")
+            .accessibilityValue(configuration.isExpanded ? L("Expanded") : L("Collapsed"))
 
             if configuration.isExpanded {
                 VStack(alignment: .leading, spacing: 8) { configuration.content }

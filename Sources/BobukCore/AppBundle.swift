@@ -59,12 +59,16 @@ public enum AppBundle {
             roots.append(executable.deletingLastPathComponent())
             roots += Bundle.allBundles.filter { $0.bundleURL.pathExtension == "xctest" }
                 .map { $0.bundleURL.deletingLastPathComponent() }
+            // Swift Testing's runner loads the test bundle without telling `allBundles`; the kit is linked into it.
+            roots.append(Bundle(for: Marker.self).bundleURL.deletingLastPathComponent())
         }
         for root in roots {
             if let bundle = Bundle(url: root.appendingPathComponent(name, isDirectory: true)) { return bundle }
         }
         return nil
     }
+
+    private final class Marker {}
 
     /// True for a Finder/LaunchServices launch argument such as `-psn_0_12345` (older macOS).
     public static func isProcessSerialNumber(_ argument: String) -> Bool { argument.hasPrefix("-psn_") }

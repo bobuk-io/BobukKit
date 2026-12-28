@@ -84,8 +84,8 @@ public final class UpdateService {
     /// The one update action of the app's menu and Settings; nil hides it.
     public var menuTitle: String? {
         switch choice {
-        case .homebrew: "Update \(app.displayName) via Homebrew…"
-        case .sparkle: "Check for Updates…"
+        case .homebrew: L("Update \(app.displayName) via Homebrew…")
+        case .sparkle: L("Check for Updates…")
         case .none: nil
         }
     }

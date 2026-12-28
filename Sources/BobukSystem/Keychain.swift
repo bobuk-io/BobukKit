@@ -1,5 +1,6 @@
 // One generic-password Keychain item, from HAScS's credential store. The Keychain decides the
 // access policy; no broad ACL is installed and the item never synchronizes through iCloud.
+import BobukCore
 import Foundation
 import Security
 
@@ -11,10 +12,10 @@ public enum KeychainError: LocalizedError, Equatable {
     public var errorDescription: String? {
         switch self {
         case .status(let status):
-            let message = SecCopyErrorMessageString(status, nil) as String? ?? "error \(status)"
-            return "Keychain: \(message)"
+            let message = SecCopyErrorMessageString(status, nil) as String? ?? L("error \(status)")
+            return L("Keychain: \(message)")
         case .corrupt:
-            return "The Keychain item is damaged."
+            return L("The Keychain item is damaged.")
         }
     }
 }

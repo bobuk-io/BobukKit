@@ -1,3 +1,4 @@
+import BobukCore
 import SwiftUI
 
 public struct ShortcutHint: Hashable, Identifiable {
@@ -20,13 +21,13 @@ public struct ShortcutFooter: View {
 
     public init(_ hints: [ShortcutHint],
                 palette: PickerPalette,
-                settingsLabel: String = "Settings",
-                settingsHelp: String = "Settings",
+                settingsLabel: String? = nil,
+                settingsHelp: String? = nil,
                 onSettings: (() -> Void)? = nil) {
         self.hints = hints
         self.palette = palette
-        self.settingsLabel = settingsLabel
-        self.settingsHelp = settingsHelp
+        self.settingsLabel = settingsLabel ?? L("Settings")
+        self.settingsHelp = settingsHelp ?? L("Settings")
         self.onSettings = onSettings
     }
 

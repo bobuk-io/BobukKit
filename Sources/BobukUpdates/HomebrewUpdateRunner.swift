@@ -92,7 +92,7 @@ public final class HomebrewUpdateRunner {
     public func start(onOutput: @escaping (String) -> Void, onFinish: @escaping (HomebrewUpdateOutcome) -> Void) -> Bool {
         guard !isRunning else { return false }
         guard let install else {
-            onFinish(.failed(exitCode: -1, output: "Homebrew does not manage this copy of \(app.displayName)."))
+            onFinish(.failed(exitCode: -1, output: L("Homebrew does not manage this copy of \(app.displayName).")))
             return true
         }
         let fm = FileManager.default
@@ -107,7 +107,7 @@ public final class HomebrewUpdateRunner {
                 .write(to: folder.appendingPathComponent("command"), atomically: false, encoding: .utf8)
             try String(appPID).write(to: folder.appendingPathComponent("pid"), atomically: false, encoding: .utf8)
         } catch {
-            onFinish(.failed(exitCode: -1, output: "Could not prepare the update in \(folder.path): \(error.localizedDescription)"))
+            onFinish(.failed(exitCode: -1, output: L("Could not prepare the update in \(folder.path): \(error.localizedDescription)")))
             return true
         }
         // The progress viewer for the time without an installed app. It is required: without a
@@ -115,7 +115,7 @@ public final class HomebrewUpdateRunner {
         do {
             try Self.prepareViewer(from: viewerSource, in: folder, app: app)
         } catch {
-            onFinish(.failed(exitCode: -1, output: "Could not prepare the progress window in \(folder.path): \(error.localizedDescription)"))
+            onFinish(.failed(exitCode: -1, output: L("Could not prepare the progress window in \(folder.path): \(error.localizedDescription)")))
             return true
         }
         Self.removeOldRuns(in: base, keeping: folder)
@@ -132,7 +132,7 @@ public final class HomebrewUpdateRunner {
         do {
             try process.run()
         } catch {
-            onFinish(.failed(exitCode: -1, output: "Could not start the update helper \(shell.path): \(error.localizedDescription)"))
+            onFinish(.failed(exitCode: -1, output: L("Could not start the update helper \(shell.path): \(error.localizedDescription)")))
             return true
         }
         helper = process
@@ -189,8 +189,8 @@ public final class HomebrewUpdateRunner {
         case incomplete(String)
         public var errorDescription: String? {
             switch self {
-            case .noBundle: "this copy is not running from an app bundle that can be copied."
-            case .incomplete(let path): "the copy has no executable at \(path)."
+            case .noBundle: L("this copy is not running from an app bundle that can be copied.")
+            case .incomplete(let path): L("the copy has no executable at \(path).")
             }
         }
     }

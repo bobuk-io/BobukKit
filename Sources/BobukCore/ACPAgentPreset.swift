@@ -10,13 +10,13 @@ public enum ACPAgentLaunchError: LocalizedError, Equatable, Sendable {
     public var errorDescription: String? {
         switch self {
         case let .notInstalled(agent, installHint):
-            "\(agent) is not installed. \(installHint)"
+            L("\(agent) is not installed. \(installHint)")
         case let .acpAdapterMissing(agent, installHint):
-            "\(agent) is installed, but its ACP adapter is missing. \(installHint)"
+            L("\(agent) is installed, but its ACP adapter is missing. \(installHint)")
         case let .invalidOverride(variable):
-            "\(variable) must point to an executable file."
+            L("\(variable) must point to an executable file.")
         case .sandboxUnavailable:
-            "The macOS sandbox helper (/usr/bin/sandbox-exec) is unavailable."
+            L("The macOS sandbox helper (/usr/bin/sandbox-exec) is unavailable.")
         }
     }
 }
@@ -74,9 +74,9 @@ public enum ACPAdapterInstallError: LocalizedError, Equatable, Sendable {
     public var errorDescription: String? {
         switch self {
         case let .notApplicable(agent):
-            return "\(agent) does not use a separate npm ACP adapter."
+            return L("\(agent) does not use a separate npm ACP adapter.")
         case let .npmNotFound(command):
-            return "npm was not found. Install Node.js, then run: \(command)"
+            return L("npm was not found. Install Node.js, then run: \(command)")
         case let .failed(status, output, command):
             let detail = output
                 .split(whereSeparator: \.isNewline)
@@ -85,11 +85,11 @@ public enum ACPAdapterInstallError: LocalizedError, Equatable, Sendable {
                 .suffix(3)
                 .joined(separator: " · ")
             if detail.isEmpty {
-                return "Adapter install failed (exit \(status)). Try running in Terminal: \(command)"
+                return L("Adapter install failed (exit \(status)). Try running in Terminal: \(command)")
             }
-            return "Adapter install failed (exit \(status)): \(detail)"
+            return L("Adapter install failed (exit \(status)): \(detail)")
         case let .installedBinaryNotFound(agent, command):
-            return "npm finished, but the \(agent) ACP adapter was not found in PATH. Run in Terminal: \(command)"
+            return L("npm finished, but the \(agent) ACP adapter was not found in PATH. Run in Terminal: \(command)")
         }
     }
 }
@@ -203,7 +203,7 @@ public struct ACPAgentPreset: Codable, Equatable, Hashable, Identifiable, Sendab
         extraHomeBinDirectories: [".gemini/antigravity-cli/bin", ".local/bin"],
         stateHomeDirectories: [".gemini/antigravity-cli", ".gemini/config"],
         overrideVariable: "BOBUK_ACP_ANTIGRAVITY_PATH",
-        installHint: "Install Antigravity CLI and sign in via 'agy' in Terminal.",
+        installHint: L("Install Antigravity CLI and sign in via 'agy' in Terminal."),
         requiresModelCatalog: true
     )
 
@@ -217,7 +217,7 @@ public struct ACPAgentPreset: Codable, Equatable, Hashable, Identifiable, Sendab
         extraHomeBinDirectories: [".local/share/mise/installs/npm-openai-codex/latest/bin", ".local/bin"],
         stateHomeDirectories: [".codex"],
         overrideVariable: "BOBUK_ACP_CODEX_PATH",
-        installHint: "Install the Codex ACP adapter: npm i -g @agentclientprotocol/codex-acp"
+        installHint: L("Install the Codex ACP adapter: npm i -g @agentclientprotocol/codex-acp")
     )
 
     public static let claude = ACPAgentPreset(
@@ -230,7 +230,7 @@ public struct ACPAgentPreset: Codable, Equatable, Hashable, Identifiable, Sendab
         extraHomeBinDirectories: [".local/bin", ".claude/local"],
         stateHomeDirectories: [".claude", ".config/claude"],
         overrideVariable: "BOBUK_ACP_CLAUDE_PATH",
-        installHint: "Install the Claude ACP adapter: npm i -g @agentclientprotocol/claude-agent-acp"
+        installHint: L("Install the Claude ACP adapter: npm i -g @agentclientprotocol/claude-agent-acp")
     )
 
     public static let pi = ACPAgentPreset(
@@ -243,7 +243,7 @@ public struct ACPAgentPreset: Codable, Equatable, Hashable, Identifiable, Sendab
         extraHomeBinDirectories: [".pi/agent/bin", ".local/bin"],
         stateHomeDirectories: [".pi"],
         overrideVariable: "BOBUK_ACP_PI_PATH",
-        installHint: "Install the Pi ACP adapter: npm i -g pi-acp"
+        installHint: L("Install the Pi ACP adapter: npm i -g pi-acp")
     )
 
     public static let kimi = ACPAgentPreset(
@@ -254,7 +254,7 @@ public struct ACPAgentPreset: Codable, Equatable, Hashable, Identifiable, Sendab
         extraHomeBinDirectories: [".kimi-code/bin", ".local/bin"],
         stateHomeDirectories: [".kimi", ".kimi-code"],
         overrideVariable: "BOBUK_ACP_KIMI_PATH",
-        installHint: "Install Kimi CLI and sign in via 'kimi acp --login' in Terminal."
+        installHint: L("Install Kimi CLI and sign in via 'kimi acp --login' in Terminal.")
     )
 
     public static let gemini = ACPAgentPreset(
@@ -265,7 +265,7 @@ public struct ACPAgentPreset: Codable, Equatable, Hashable, Identifiable, Sendab
         extraHomeBinDirectories: [".local/share/mise/installs/gemini-cli/latest/bin", ".local/bin"],
         stateHomeDirectories: [".gemini"],
         overrideVariable: "BOBUK_ACP_GEMINI_PATH",
-        installHint: "Install Gemini CLI: npm i -g @google/gemini-cli"
+        installHint: L("Install Gemini CLI: npm i -g @google/gemini-cli")
     )
 
     public static let opencode = ACPAgentPreset(
@@ -276,7 +276,7 @@ public struct ACPAgentPreset: Codable, Equatable, Hashable, Identifiable, Sendab
         extraHomeBinDirectories: [".opencode/bin", ".local/bin"],
         stateHomeDirectories: [".config/opencode", ".local/share/opencode"],
         overrideVariable: "BOBUK_ACP_OPENCODE_PATH",
-        installHint: "Install OpenCode: brew install opencode"
+        installHint: L("Install OpenCode: brew install opencode")
     )
 
     public static let all: [ACPAgentPreset] = [

@@ -9,7 +9,7 @@ public enum JSONFileStoreError: LocalizedError, Equatable {
 
     public var errorDescription: String? {
         switch self {
-        case .unreadable(let path, let reason): "\(path) cannot be read: \(reason)"
+        case .unreadable(let path, let reason): L("\(path) cannot be read: \(reason)")
         }
     }
 }

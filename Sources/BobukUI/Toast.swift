@@ -412,9 +412,9 @@ private struct ToastIndicatorView: View {
 
     static func label(_ indicator: ToastIndicator) -> String {
         switch indicator {
-        case .progress: "Running"
-        case .success: "Done"
-        case .failure: "Failed"
+        case .progress: L("Running")
+        case .success: L("Done")
+        case .failure: L("Failed")
         }
     }
 }

@@ -58,7 +58,7 @@ public final class HIDKeyMonitor: ExtendedKeySource {
     /// System Settings › Privacy & Security › Input Monitoring.
     public static let settingsURL = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent")!
 
-    public static let deniedProblem = "Input Monitoring is not allowed. Allow this app in System Settings › Privacy & Security › Input Monitoring."
+    public static let deniedProblem = L("Input Monitoring is not allowed. Allow this app in System Settings › Privacy & Security › Input Monitoring.")
 
     public private(set) var problem: String? {
         didSet { if problem != oldValue { onProblemChange?() } }
@@ -172,7 +172,7 @@ public final class HIDKeyMonitor: ExtendedKeySource {
             IOHIDManagerUnscheduleFromRunLoop(manager, CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue)
             log.error("IOHIDManagerOpen failed: \(result, privacy: .public)")
             problem = result == kIOReturnNotPermitted ? Self.deniedProblem
-                : "Cannot read the keyboards (IOKit error \(String(format: "0x%08x", result)))."
+                : L("Cannot read the keyboards (IOKit error \(String(format: "0x%08x", result))).")
             return
         }
         self.manager = manager

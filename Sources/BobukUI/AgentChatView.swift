@@ -298,7 +298,7 @@ public struct ChatPromptHistory: Equatable, Sendable {
     fileprivate var modelProblem: String? {
         if needsModelCatalog { return missingModelsMessage }
         return missingModelsMessage != nil && requiresModelCatalog() && models?.current.isEmpty == true
-            ? "Choose a model before sending." : nil
+            ? L("Choose a model before sending.") : nil
     }
 
     public func connect() {
@@ -503,7 +503,7 @@ public struct ChatPromptHistory: Equatable, Sendable {
                         lastReply = reply
                         messages[messages.count - 1].text = displayReply(reply)
                     } else if reason != "cancelled" {
-                        error = reply.isEmpty ? "The agent did not return a reply. Try again." : "The agent stopped before completing its reply."
+                        error = reply.isEmpty ? L("The agent did not return a reply. Try again.") : L("The agent stopped before completing its reply.")
                     }
                 }
                 discardEmptyReply()
@@ -896,8 +896,8 @@ public struct AgentChatView: View {
         session: AgentChatSession,
         agent: String,
         intro: String,
-        emptyTitle: String = "How can I help?",
-        placeholder: String = "Message…",
+        emptyTitle: String? = nil,
+        placeholder: String? = nil,
         starters: [String] = [],
         sandboxed: Binding<Bool>? = nil,
         agents: [ACPAgentPreset] = [],
@@ -908,8 +908,8 @@ public struct AgentChatView: View {
         self.session = session
         self.agent = agent
         self.intro = intro
-        self.emptyTitle = emptyTitle
-        self.placeholder = placeholder
+        self.emptyTitle = emptyTitle ?? L("How can I help?")
+        self.placeholder = placeholder ?? L("Message…")
         self.starters = starters
         self.sandboxed = sandboxed
         self.agents = agents
@@ -934,7 +934,7 @@ public struct AgentChatView: View {
         self.agent = agent
         self.intro = intro
         self.emptyTitle = title
-        self.placeholder = "Message…"
+        self.placeholder = L("Message…")
         self.starters = starters
         self.sandboxed = sandboxed
         self.agents = agents
@@ -1259,8 +1259,8 @@ public struct AgentChatView: View {
                     .buttonStyle(.plain)
                     .padding(.trailing, 18)
                     .padding(.bottom, 10)
-                    .help("Jump to bottom")
-                    .accessibilityLabel("Jump to bottom")
+                    .help(L("Jump to bottom"))
+                    .accessibilityLabel(L("Jump to bottom"))
                 }
             }
         }
@@ -1312,9 +1312,9 @@ public struct AgentChatView: View {
                 }
                 .onTapGesture(count: 2) { copyRawMarkdown(message) }
                 .contextMenu {
-                    Button("Copy Markdown") { copyRawMarkdown(message) }
+                    Button(L("Copy Markdown")) { copyRawMarkdown(message) }
                 }
-                .help("Double-click to copy raw Markdown")
+                .help(L("Double-click to copy raw Markdown"))
 
                 if copiedMessageID == message.id {
                     copiedPill
@@ -1345,7 +1345,7 @@ public struct AgentChatView: View {
             }
             // A live reply has the stop action or the error banner; a restored one only this line.
             if message.isRestored, message.isInterrupted {
-                Label("Interrupted", systemImage: "stop.circle")
+                Label(L("Interrupted"), systemImage: "stop.circle")
                     .font(.system(size: scaled(11)))
                     .foregroundStyle(colors.muted)
                     .padding(.leading, 2)
@@ -1356,8 +1356,8 @@ public struct AgentChatView: View {
     private func activityDisclosure(for message: AgentChatSession.Message) -> some View {
         let isExpanded = expandedActivityIDs.contains(message.id)
         let parts: [String] = [
-            message.tools.isEmpty ? nil : (message.tools.count == 1 ? "1 tool" : "\(message.tools.count) tools"),
-            message.thoughts.isEmpty ? nil : "Thought",
+            message.tools.isEmpty ? nil : L(message.tools.count, "%@ tool|%@ tools"),
+            message.thoughts.isEmpty ? nil : L("Thought"),
         ].compactMap { $0 }
         let summary = parts.joined(separator: " · ")
 
@@ -1413,7 +1413,7 @@ public struct AgentChatView: View {
     }
 
     private func hoverCopyButton(_ message: AgentChatSession.Message) -> some View {
-        ChatPillButton(title: "Copy Markdown", systemImage: "doc.on.doc", colors: colors,
+        ChatPillButton(title: L("Copy Markdown"), systemImage: "doc.on.doc", colors: colors,
                        scale: CGFloat(textScale)) { copyRawMarkdown(message) }
     }
 
@@ -1422,10 +1422,10 @@ public struct AgentChatView: View {
     }
 
     private var streamingStatus: String {
-        if session.phase == .stopping { return "STOPPING" }
+        if session.phase == .stopping { return L("STOPPING") }
         if let tool = session.activeTool, !tool.isEmpty { return tool.uppercased() }
-        if let name = currentModelName { return "GENERATING · \(name.uppercased())" }
-        return "GENERATING"
+        if let name = currentModelName { return L("GENERATING · \(name.uppercased())") }
+        return L("GENERATING")
     }
 
     // MARK: - Recovery & adapter install banners
@@ -1442,7 +1442,7 @@ public struct AgentChatView: View {
                     .accessibilityHidden(true)
 
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("\(preset.name) CLI is installed, but needs its ACP adapter to chat here.")
+                    Text(L("\(preset.name) CLI is installed, but needs its ACP adapter to chat here."))
                         .font(.system(size: scaled(12), weight: .medium))
                         .foregroundStyle(colors.ink)
                         .fixedSize(horizontal: false, vertical: true)
@@ -1465,16 +1465,16 @@ public struct AgentChatView: View {
             HStack(spacing: 8) {
                 if isInstalling {
                     ProgressView().controlSize(.small)
-                    Text("Installing ACP adapter…")
+                    Text(L("Installing ACP adapter…"))
                         .font(.system(size: scaled(11.5)))
                         .foregroundStyle(colors.muted)
                 } else {
-                    Button(adapterInstallError == nil ? "Install ACP Adapter" : "Retry Install") {
+                    Button(adapterInstallError == nil ? L("Install ACP Adapter") : L("Retry Install")) {
                         installAdapter(for: preset)
                     }
                     .buttonStyle(QuietButtonStyle(palette: colors.palette, prominent: true, height: 24))
 
-                    Button(copiedInstallCommand ? "Copied" : "Copy Command") {
+                    Button(copiedInstallCommand ? L("Copied") : L("Copy Command")) {
                         PlainPasteboard.copy(command)
                         copiedInstallCommand = true
                         Task { @MainActor in
@@ -1501,9 +1501,9 @@ public struct AgentChatView: View {
 
     private func toolApprovalBanner(_ pending: AgentChatSession.PendingToolApproval) -> some View {
         let heading: String = if let name = pending.toolName, !name.isEmpty {
-            "\(activeAgentName) wants to use “\(name)”"
+            L("\(activeAgentName) wants to use “\(name)”")
         } else {
-            "\(activeAgentName) wants to use a tool"
+            L("\(activeAgentName) wants to use a tool")
         }
         return VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .top, spacing: 10) {
@@ -1518,7 +1518,7 @@ public struct AgentChatView: View {
                         .font(.system(size: scaled(12), weight: .medium))
                         .foregroundStyle(colors.ink)
                         .fixedSize(horizontal: false, vertical: true)
-                    Text("Tools are off by default in Chat mode. Allow built-in tools (such as web search) to run inside the sandbox?")
+                    Text(L("Tools are off by default in Chat mode. Allow built-in tools (such as web search) to run inside the sandbox?"))
                         .font(.system(size: scaled(11.5)))
                         .foregroundStyle(colors.muted)
                         .fixedSize(horizontal: false, vertical: true)
@@ -1527,17 +1527,17 @@ public struct AgentChatView: View {
             }
 
             HStack(spacing: 8) {
-                Button("Allow Always") {
+                Button(L("Allow Always")) {
                     session.resolveToolApproval(.allowAlways)
                 }
                 .buttonStyle(QuietButtonStyle(palette: colors.palette, prominent: true, height: 24))
 
-                Button("This Session") {
+                Button(L("This Session")) {
                     session.resolveToolApproval(.allowForSession)
                 }
                 .buttonStyle(QuietButtonStyle(palette: colors.palette, height: 24))
 
-                Button("Don't Allow") {
+                Button(L("Don't Allow")) {
                     session.resolveToolApproval(.deny)
                 }
                 .buttonStyle(QuietButtonStyle(palette: colors.palette, height: 24))
@@ -1568,10 +1568,10 @@ public struct AgentChatView: View {
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 8)
             if session.phase == .disconnected {
-                Button("Retry") { session.connect() }
+                Button(L("Retry")) { session.connect() }
                     .buttonStyle(QuietButtonStyle(palette: colors.palette, height: 24))
             } else if session.needsModelCatalog {
-                Button("Reconnect") { session.reconnect() }
+                Button(L("Reconnect")) { session.reconnect() }
                     .buttonStyle(QuietButtonStyle(palette: colors.palette, height: 24))
             }
         }
@@ -1609,7 +1609,7 @@ public struct AgentChatView: View {
                                         .foregroundStyle(colors.muted)
                                 }
                                 .buttonStyle(.plain)
-                                .accessibilityLabel("Remove \(item.name)")
+                                .accessibilityLabel(L("Remove \(item.name)"))
                             }
                             .padding(.horizontal, 8)
                             .frame(height: 24)
@@ -1623,7 +1623,7 @@ public struct AgentChatView: View {
                 }
             }
 
-            TextField(isStreaming ? "Waiting for reply…" : placeholder, text: $session.draft, axis: .vertical)
+            TextField(isStreaming ? L("Waiting for reply…") : placeholder, text: $session.draft, axis: .vertical)
                 .textFieldStyle(.plain)
                 .font(.system(size: scaled(13.5)))
                 .lineLimit(1...5)
@@ -1693,7 +1693,7 @@ public struct AgentChatView: View {
 
     private var attachControl: some View {
         Menu {
-            Button("Attach File…") {
+            Button(L("Attach File…")) {
                 let panel = NSOpenPanel()
                 panel.canChooseFiles = true
                 panel.canChooseDirectories = false
@@ -1711,7 +1711,7 @@ public struct AgentChatView: View {
                     }
                 }
             }
-            Button("Paste Image from Clipboard") {
+            Button(L("Paste Image from Clipboard")) {
                 _ = session.pasteImageFromPasteboard()
             }
         } label: {
@@ -1722,8 +1722,8 @@ public struct AgentChatView: View {
         }
         .menuStyle(.borderlessButton)
         .fixedSize()
-        .help("Attach file or paste image (or drag & drop here)")
-        .accessibilityLabel("Attach file or image")
+        .help(L("Attach file or paste image (or drag & drop here)"))
+        .accessibilityLabel(L("Attach file or image"))
     }
 
     private var activeAgentName: String {
@@ -1746,28 +1746,28 @@ public struct AgentChatView: View {
                     let needsAdapter = statuses.filter(\.needsACPAdapter)
                     let unavailable = statuses.filter { !$0.isReady && !$0.needsACPAdapter }
                     if !ready.isEmpty {
-                        Section("Available Agents") {
+                        Section(L("Available Agents")) {
                             ForEach(ready) { status in
                                 agentMenuItem(status.preset, selectedAgent: selectedAgent, suffix: nil)
                             }
                         }
                     }
                     if !needsAdapter.isEmpty {
-                        Section("Needs ACP Adapter") {
+                        Section(L("Needs ACP Adapter")) {
                             ForEach(needsAdapter) { status in
-                                agentMenuItem(status.preset, selectedAgent: selectedAgent, suffix: "install ACP adapter")
+                                agentMenuItem(status.preset, selectedAgent: selectedAgent, suffix: L("install ACP adapter"))
                             }
                         }
                     }
                     if !unavailable.isEmpty {
-                        Section("Not Installed") {
+                        Section(L("Not Installed")) {
                             ForEach(unavailable) { status in
-                                agentMenuItem(status.preset, selectedAgent: selectedAgent, suffix: "not installed")
+                                agentMenuItem(status.preset, selectedAgent: selectedAgent, suffix: L("not installed"))
                             }
                         }
                     }
                     if statuses.isEmpty {
-                        Section("Agents") {
+                        Section(L("Agents")) {
                             ForEach(agents) { preset in
                                 agentMenuItem(preset, selectedAgent: selectedAgent, suffix: nil)
                             }
@@ -1775,7 +1775,7 @@ public struct AgentChatView: View {
                     }
                 }
                 if isConnected, let models = session.models, !models.choices.isEmpty {
-                    Section("Model") {
+                    Section(L("Model")) {
                         ForEach(models.choices) { choice in
                             Button { session.selectModel(choice.id) } label: {
                                 if choice.id == models.current {
@@ -1788,7 +1788,7 @@ public struct AgentChatView: View {
                     }
                 }
                 if isConnected, let efforts = session.efforts, !efforts.choices.isEmpty {
-                    Section("Effort") {
+                    Section(L("Effort")) {
                         ForEach(efforts.choices) { choice in
                             Button { session.selectEffort(choice.id) } label: {
                                 if choice.id == efforts.current {
@@ -1802,7 +1802,7 @@ public struct AgentChatView: View {
                 }
                 if isConnected {
                     Divider()
-                    Button("Disconnect", role: .destructive) { session.disconnect() }
+                    Button(L("Disconnect"), role: .destructive) { session.disconnect() }
                 }
             } label: {
                 agentPillLabel(showChevron: true)
@@ -1810,7 +1810,7 @@ public struct AgentChatView: View {
             .menuStyle(.borderlessButton)
             .layoutPriority(0)
             .disabled(session.phase != .ready && session.phase != .disconnected)
-            .accessibilityLabel(currentModelName.map { "\(activeAgentName), model \($0)" } ?? activeAgentName)
+            .accessibilityLabel(currentModelName.map { L("\(activeAgentName), model \($0)") } ?? activeAgentName)
         }
     }
 
@@ -1892,15 +1892,15 @@ public struct AgentChatView: View {
 
     private var pillSubtitle: String? {
         switch session.phase {
-        case .disconnected: return session.disconnectedForInactivity ? "Idle" : nil
-        case .connecting: return "Connecting…"
-        case .switching: return "Switching…"
+        case .disconnected: return session.disconnectedForInactivity ? L("Idle") : nil
+        case .connecting: return L("Connecting…")
+        case .switching: return L("Switching…")
         case .ready, .replying, .stopping:
             if let name = currentModelName {
                 if let effort = currentEffortName { return "\(name) · \(effort)" }
                 return name
             }
-            return session.needsModelCatalog ? "No model" : "CLI default"
+            return session.needsModelCatalog ? L("No model") : L("CLI default")
         }
     }
 
@@ -1912,7 +1912,7 @@ public struct AgentChatView: View {
                 HStack(spacing: 4) {
                     GlyphImage(.lock, size: 10.5)
                         .foregroundStyle(colors.muted)
-                    Text("Sandbox")
+                    Text(L("Sandbox"))
                         .font(.system(size: scaled(11)))
                         .foregroundStyle(colors.muted)
                 }
@@ -1922,7 +1922,7 @@ public struct AgentChatView: View {
                 HStack(spacing: 4) {
                     Image(systemName: "lock.open")
                         .font(.system(size: scaled(10), weight: .semibold))
-                    Text("No sandbox")
+                    Text(L("No sandbox"))
                         .font(.system(size: scaled(11), weight: .medium))
                 }
                 .foregroundStyle(colors.danger)
@@ -1936,9 +1936,9 @@ public struct AgentChatView: View {
         .layoutPriority(1)
         .disabled(session.phase != .disconnected)
         .help(session.phase == .disconnected
-              ? (binding.wrappedValue ? "Agent runs in a restricted sandbox." : "Without a sandbox, the agent can access files and run commands as you.")
-              : "Disconnect to change sandbox mode.")
-        .accessibilityLabel(binding.wrappedValue ? "Sandbox enabled" : "Sandbox disabled")
+              ? (binding.wrappedValue ? L("Agent runs in a restricted sandbox.") : L("Without a sandbox, the agent can access files and run commands as you."))
+              : L("Disconnect to change sandbox mode."))
+        .accessibilityLabel(binding.wrappedValue ? L("Sandbox enabled") : L("Sandbox disabled"))
     }
 
     @ViewBuilder private var composerAction: some View {
@@ -1960,14 +1960,14 @@ public struct AgentChatView: View {
                 }
                 .buttonStyle(.plain)
                 .keyboardShortcut(.return, modifiers: .command)
-                .accessibilityLabel("Connect and send message")
+                .accessibilityLabel(L("Connect and send message"))
             } else {
-                Button("Connect") { session.connect() }
+                Button(L("Connect")) { session.connect() }
                     .buttonStyle(QuietButtonStyle(palette: colors.palette, prominent: true, height: 26))
             }
         case .connecting:
             ProgressView().controlSize(.small)
-            Button("Cancel") { session.disconnect() }
+            Button(L("Cancel")) { session.disconnect() }
                 .buttonStyle(QuietButtonStyle(palette: colors.palette, height: 26))
         case .switching:
             ProgressView().controlSize(.small)
@@ -1988,7 +1988,7 @@ public struct AgentChatView: View {
             .buttonStyle(.plain)
             .keyboardShortcut(.cancelAction)
             .disabled(session.phase == .stopping)
-            .accessibilityLabel("Stop generating")
+            .accessibilityLabel(L("Stop generating"))
         case .ready:
             Text(sendKey.label)
                 .font(.system(size: scaled(10.5), weight: .medium, design: .monospaced))
@@ -2006,7 +2006,7 @@ public struct AgentChatView: View {
             .buttonStyle(.plain)
             .keyboardShortcut(.return, modifiers: .command)
             .disabled(!session.canSend)
-            .accessibilityLabel("Send message")
+            .accessibilityLabel(L("Send message"))
         }
     }
 }
@@ -2095,7 +2095,7 @@ public struct ACPAdapterInstallRow: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("\(preset.name) CLI found — ACP adapter not installed")
+                    Text(L("\(preset.name) CLI found — ACP adapter not installed"))
                         .font(.callout.weight(.medium))
                     Text(command)
                         .font(.caption.monospaced())
@@ -2106,7 +2106,7 @@ public struct ACPAdapterInstallRow: View {
                 if installing {
                     ProgressView().controlSize(.small)
                 } else {
-                    Button(copied ? "Copied" : "Copy") {
+                    Button(copied ? L("Copied") : L("Copy")) {
                         PlainPasteboard.copy(command)
                         copied = true
                         Task { @MainActor in
@@ -2117,7 +2117,7 @@ public struct ACPAdapterInstallRow: View {
                     .controlSize(.small)
 
                     if preset.adapterNPMPackage != nil {
-                        Button(errorMessage == nil ? "Install Adapter" : "Retry") {
+                        Button(errorMessage == nil ? L("Install Adapter") : L("Retry")) {
                             runInstall()
                         }
                         .controlSize(.small)

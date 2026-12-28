@@ -187,6 +187,21 @@ Key `ChromeWindow` rules:
 - If the app's File menu handles ⌘W (e.g., hiding vs closing), set `closesOnCommandW = false`. If hosting a `WKWebView` with a live Edit menu, set `routesEditCommands = false`.
 - Inside SwiftUI content that needs to close its own window, attach `.windowReference(ref)` and call `ref.close()`.
 
+### The menu bar (`MainMenu`)
+
+```swift
+let menu = MainMenu(app: "MyApp", target: self, settings: #selector(showSettings)) // About, Settings, Services, Hide, Quit
+menu.file { $0.item(L("Open…"), #selector(openFile), "o") }      // `item`: the app's target
+menu.edit()                                                      // or edit(undo: { $0.item(L("Put Back"), #selector(putBack), "z") })
+menu.view { $0.pass(L("Reload"), #selector(Actions.reload(_:)), "r") } // `pass`: the responder chain
+menu.menu(L("Go")) { $0.item(L("Up"), #selector(goUp), "\u{F700}") }
+menu.window { $0.item(L("Main Window"), #selector(showMain), "1") }  // Minimize follows
+menu.install()
+```
+
+Menus stand in the order of the calls. The standard titles come translated; `line()` never doubles a separator.
+Titles that change and enabled items stay in the app's `validateMenuItem`.
+
 ---
 
 ## 4. Floating Panels, Pickers & Fuzzy Search (`BobukPanel` + `Picker*`)
@@ -474,6 +489,29 @@ let lock = try FileLock(url: paths.file("app.lock"), nonblocking: true)
 - **Subprocess with timeout & output cap:** `let outcome = await ChildProcess.run(ChildProcessRequest(executable: "/usr/bin/env", arguments: ["python3", "..."], timeLimit: 30))`.
 - **Supervising child groups:** By default each child starts a new session. A supervisor already in an isolated session without a controlling terminal can set `request.inheritSession = true` before calling `ChildProcess.run`. The child stays in that session and leads a new process group. Cancellation and timeout still stop that group independently. If the supervisor crashes, its surviving parent must clean up the remaining process groups in that session.
 - **App ↔ CLI IPC:** `MessagePortServer(name: MessagePortServer.name(prefix: "io.bobuk.myapp")) { id, data in ... }` and `MessagePortClient.send(data, to: name)`.
+
+### Several languages (`Phrase` + `Speech` + `localize.py`)
+
+English is what the code says; it is also the key. The app declares its languages in `Scripts/Info.extra.plist`
+(`CFBundleLocalizations`), keeps `Sources/MyAppCore/Resources/{en,ru,uk}.lproj/Localizable.strings`, has
+`defaultLocalization: "en"` and `resources: [.process("Resources")]` in `Package.swift`, and two functions:
+
+```swift
+public enum L10n { public static let speech = Speech(bundle: "MyApp_MyAppCore.bundle") } // <package>_<target>.bundle
+public func L(_ phrase: Phrase) -> String { L10n.speech.say(phrase) }
+public func L(_ count: Int, _ phrase: Phrase) -> String { L10n.speech.say(count, phrase) }
+
+Text(L("Close \(name) first."))          // key: Close %@ first.
+Text(L(files, "%@ file|%@ files"))        // ru: %@ файл|%@ файла|%@ файлов
+```
+
+- The text is one plain literal: write `yes ? L("On") : L("Off")`, never `L(yes ? "On" : "Off")`.
+- `Scripts/release/localize.py` (in the app root) writes `en.lproj` and names each missing, left over or wrong
+  translation; run it with `--check` from a test.
+- `AppLanguage.code` is the first language of the person that the app declares. `swift run` and `swift test` are
+  English; `BOBUKKIT_LANGUAGE=ru` draws previews in one language, the kit's texts too.
+- An app without `CFBundleLocalizations` is English as a whole; the kit's windows never bring in another language.
+- `Amount.size(bytes)` and `Amount.span(days:)` give "64.2 GB" and "7 months" in that language.
 
 ---
 

@@ -23,6 +23,9 @@ BobukKit is the shared library of the native bobuk-io apps. It travels into ever
   Cyrillic layouts.
 - **Kit code is generic.** No app names, bundle IDs, colors of one app or strings of one app in
   the kit; pass them as parameters (`AppUpdateIdentity`, `PickerPalette`, `ChromeStyle`).
+- **Texts:** every text a person sees is `L("…")` with one plain English literal, a number with its word is
+  `L(n, "%@ tool|%@ tools")`, and both translations stand in `KitWords.swift`; a test fails on a missing one. A
+  public default title is `String? = nil`, resolved inside. What a model, a log or a protocol reads stays English.
 - **Tests:** every kit change has tests in `Tests/`. Tests never register real global hotkeys,
   write real Keychain items, run real `brew`, activate the app or show windows on screen.
 - After a kit change: `swift test`, `swift run BobukUIGallery <dir>` and look at the PNGs,

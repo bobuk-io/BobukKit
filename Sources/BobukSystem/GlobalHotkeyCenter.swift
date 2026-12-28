@@ -62,7 +62,7 @@ public final class GlobalHotkeyCenter {
 
     /// Why an extended-key hotkey fails while `extendedKeys` is nil.
     public static func extendedKeysOff(_ display: String) -> String {
-        "\(display) can be read only with extended key capture (HID), which is off."
+        L("\(display) can be read only with extended key capture (HID), which is off.")
     }
 
     /// `signature` is a four-letter code unique to the app, such as `'TING'` (0x5449_4E47).
@@ -101,11 +101,11 @@ public final class GlobalHotkeyCenter {
         registrations[id] = Registration(hotkey: hotkey, ref: nil, onPress: onPress, onRelease: onRelease, repeats: repeats)
         guard hotkey.isValid, case .combo(let keyCode, let modifiers) = hotkey else {
             registrations[id]?.refused = true
-            return setStatus(.failed("\(hotkey.display) cannot be a shortcut. Choose a key that is not a modifier."), for: id)
+            return setStatus(.failed(L("\(hotkey.display) cannot be a shortcut. Choose a key that is not a modifier.")), for: id)
         }
         if registrations.contains(where: { $0.key != id && $0.value.hotkey == hotkey }) {
             registrations[id]?.refused = true
-            return setStatus(.failed("\(hotkey.display) is already used here."), for: id)
+            return setStatus(.failed(L("\(hotkey.display) is already used here.")), for: id)
         }
         if KeyCodes.isExtended(keyCode) { return setStatus(extendedStatus(hotkey), for: id) }
         if let registerOverride { return setStatus(registerOverride(hotkey, id), for: id) }
@@ -214,9 +214,9 @@ public final class GlobalHotkeyCenter {
             registrations[id]?.ref = ref
             return setStatus(.active, for: id)
         } else if result == OSStatus(eventHotKeyExistsErr) {
-            return setStatus(.failed("\(display) is already used by another app."), for: id)
+            return setStatus(.failed(L("\(display) is already used by another app.")), for: id)
         } else {
-            return setStatus(.failed("Cannot register \(display) (error \(result))."), for: id)
+            return setStatus(.failed(L("Cannot register \(display) (error \(result)).")), for: id)
         }
     }
 

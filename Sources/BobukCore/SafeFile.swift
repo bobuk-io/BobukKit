@@ -11,9 +11,9 @@ public enum SafeFileError: LocalizedError, Equatable {
 
     public var errorDescription: String? {
         switch self {
-        case .symlink(let path): "Refusing symlink: \(path)"
-        case .cannotWrite(let path): "Cannot write \(path)"
-        case .cannotLock(let path): "Cannot open lock \(path)"
+        case .symlink(let path): L("Refusing symlink: \(path)")
+        case .cannotWrite(let path): L("Cannot write \(path)")
+        case .cannotLock(let path): L("Cannot open lock \(path)")
         case .locked(let message): message
         }
     }
@@ -70,7 +70,7 @@ public final class FileLock {
     private let descriptor: Int32
 
     public init(url: URL, nonblocking: Bool = false,
-                busyMessage: String = "Another copy is already running or another installation is in progress") throws {
+                busyMessage: String? = nil) throws {
         try SafeFile.prepareDirectory(url.deletingLastPathComponent())
         try SafeFile.check(url)
         // A local until the lock is held: a throw after every property is set runs `deinit`, which
@@ -79,7 +79,7 @@ public final class FileLock {
         guard descriptor >= 0 else { throw SafeFileError.cannotLock(url.path) }
         guard flock(descriptor, LOCK_EX | (nonblocking ? LOCK_NB : 0)) == 0 else {
             close(descriptor)
-            throw SafeFileError.locked(busyMessage)
+            throw SafeFileError.locked(busyMessage ?? L("Another copy is already running or another installation is in progress"))
         }
         self.descriptor = descriptor
     }

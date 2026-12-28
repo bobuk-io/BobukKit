@@ -22,11 +22,11 @@ import SwiftUI
     private var sandboxed = true
 
     public init(
-        title: String = "Assistant",
+        title: String? = nil,
         frameName: String = "AgentChat",
         bodySize: NSSize = NSSize(width: 480, height: 580),
-        intro: String = "Ask anything or drop files here.",
-        emptyTitle: String = "How can I help?",
+        intro: String? = nil,
+        emptyTitle: String? = nil,
         starters: [String] = [],
         agents: [ACPAgentPreset] = ACPAgentPreset.all,
         preferences: AgentChatPreferences? = nil,
@@ -35,11 +35,11 @@ import SwiftUI
         workingDirectory: @escaping () -> URL? = { nil },
         onSettings: (() -> Void)? = nil
     ) {
-        self.windowTitle = title
+        self.windowTitle = title ?? L("Assistant")
         self.frameName = frameName
         self.bodySize = bodySize
-        self.intro = intro
-        self.emptyTitle = emptyTitle
+        self.intro = intro ?? L("Ask anything or drop files here.")
+        self.emptyTitle = emptyTitle ?? L("How can I help?")
         self.starters = starters
         self.agents = agents
         self.preferences = preferences ?? AgentChatPreferences()
@@ -56,7 +56,7 @@ import SwiftUI
                 releasesContentOnClose: false,
                 window: { [unowned self] in
                     let size = ChromeMetrics.windowSize(forBody: bodySize)
-                    let newChatButton = StripButton(glyph: .plus, label: "New chat · ⌘N") { [weak self] _ in
+                    let newChatButton = StripButton(glyph: .plus, label: L("New chat · ⌘N")) { [weak self] _ in
                         self?.session.disconnect()
                     }
                     let win = ChromeWindow(
@@ -132,9 +132,9 @@ private struct AgentChatWindowBody: View {
             Divider()
 
             ShortcutFooter(
-                [.init("⌘↩", "send"), .init("esc", "stop"), .init("↑", "history")],
+                [.init("⌘↩", L("send")), .init("esc", L("stop")), .init("↑", L("history"))],
                 palette: theme.pickerPalette,
-                settingsHelp: "Settings · ⌘,",
+                settingsHelp: L("Settings · ⌘,"),
                 onSettings: onSettings
             )
             .padding(.horizontal, 14)

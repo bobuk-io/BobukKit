@@ -221,18 +221,18 @@ public enum ACPError: LocalizedError, Equatable, Sendable {
 
     public var errorDescription: String? {
         switch self {
-        case .disconnected: "The agent disconnected. Connect again to continue."
-        case .timedOut: "The agent did not respond in time. Connect again to retry."
-        case .invalidResponse: "The agent returned an invalid ACP response."
-        case .unsupportedVersion: "This agent does not support ACP version 1."
-        case .authenticationRequired: "Sign in to the agent in Terminal, then connect again."
-        case .busy: "Wait for the current request to finish."
-        case .invalidModel: "That model is no longer available."
-        case .promptTooLarge: "The message is too long. Shorten it and try again."
-        case .outputTooLarge: "The agent exceeded the response size limit."
-        case .unexpectedTool: "The agent tried to use a tool in a text-only session."
-        case .startFailed: "The agent could not be started. Check its installation."
-        case .rejected: "The agent did not complete the request. Check its configuration and try again."
+        case .disconnected: L("The agent disconnected. Connect again to continue.")
+        case .timedOut: L("The agent did not respond in time. Connect again to retry.")
+        case .invalidResponse: L("The agent returned an invalid ACP response.")
+        case .unsupportedVersion: L("This agent does not support ACP version 1.")
+        case .authenticationRequired: L("Sign in to the agent in Terminal, then connect again.")
+        case .busy: L("Wait for the current request to finish.")
+        case .invalidModel: L("That model is no longer available.")
+        case .promptTooLarge: L("The message is too long. Shorten it and try again.")
+        case .outputTooLarge: L("The agent exceeded the response size limit.")
+        case .unexpectedTool: L("The agent tried to use a tool in a text-only session.")
+        case .startFailed: L("The agent could not be started. Check its installation.")
+        case .rejected: L("The agent did not complete the request. Check its configuration and try again.")
         }
     }
 }
@@ -714,7 +714,7 @@ public actor ACPClient {
                     }
                 } else {
                     if status == "in_progress" || status == "pending" {
-                        await toolStatuses?(toolTitle ?? "Running tool…")
+                        await toolStatuses?(toolTitle ?? L("Running tool…"))
                     } else if status == "completed" || status == "failed" || status == "cancelled" {
                         await toolStatuses?(nil)
                     }

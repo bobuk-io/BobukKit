@@ -20,9 +20,9 @@ public struct AgentSettingsSection: View {
     @State private var installError: String?
 
     private static let fallbackEfforts: [(id: String, name: String)] = [
-        ("low", "Low"),
-        ("medium", "Medium"),
-        ("high", "High"),
+        ("low", L("Low")),
+        ("medium", L("Medium")),
+        ("high", L("High")),
     ]
 
     public init(
@@ -80,9 +80,9 @@ public struct AgentSettingsSection: View {
                 Divider()
                 Toggle(isOn: $preferences.sandboxed) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Run agent in sandbox")
+                        Text(L("Run agent in sandbox"))
                             .font(.system(size: 12.5, weight: .medium))
-                        Text("Restricts filesystem access outside the opened folder.")
+                        Text(L("Restricts filesystem access outside the opened folder."))
                             .font(.system(size: 11))
                             .foregroundStyle(tokens.mutedColor)
                     }
@@ -110,7 +110,7 @@ public struct AgentSettingsSection: View {
 
     private var agentRow: some View {
         HStack(spacing: 10) {
-            Text("Agent")
+            Text(L("Agent"))
                 .font(.system(size: 12.5, weight: .medium))
                 .foregroundStyle(tokens.mutedColor)
                 .frame(width: 64, alignment: .leading)
@@ -121,23 +121,23 @@ public struct AgentSettingsSection: View {
                 let unavailable = statuses.filter { !$0.isReady && !$0.needsACPAdapter }
 
                 if !ready.isEmpty {
-                    Section("Available") {
+                    Section(L("Available")) {
                         ForEach(ready) { status in
                             agentChoiceButton(status.preset, suffix: nil)
                         }
                     }
                 }
                 if !needsAdapter.isEmpty {
-                    Section("Needs ACP Adapter") {
+                    Section(L("Needs ACP Adapter")) {
                         ForEach(needsAdapter) { status in
-                            agentChoiceButton(status.preset, suffix: "install adapter")
+                            agentChoiceButton(status.preset, suffix: L("install adapter"))
                         }
                     }
                 }
                 if !unavailable.isEmpty {
-                    Section("Not Installed") {
+                    Section(L("Not Installed")) {
                         ForEach(unavailable) { status in
-                            agentChoiceButton(status.preset, suffix: "not installed")
+                            agentChoiceButton(status.preset, suffix: L("not installed"))
                         }
                     }
                 }
@@ -185,8 +185,8 @@ public struct AgentSettingsSection: View {
             }
             .buttonStyle(.plain)
             .disabled(isProbing)
-            .help("Refresh available agents and models")
-            .accessibilityLabel("Refresh models")
+            .help(L("Refresh available agents and models"))
+            .accessibilityLabel(L("Refresh models"))
         }
     }
 
@@ -205,7 +205,7 @@ public struct AgentSettingsSection: View {
 
     private var modelRow: some View {
         HStack(spacing: 10) {
-            Text("Model")
+            Text(L("Model"))
                 .font(.system(size: 12.5, weight: .medium))
                 .foregroundStyle(tokens.mutedColor)
                 .frame(width: 64, alignment: .leading)
@@ -216,9 +216,9 @@ public struct AgentSettingsSection: View {
                         preferences.model = nil
                     } label: {
                         if preferences.model == nil {
-                            Label("CLI default", systemImage: "checkmark")
+                            Label(L("CLI default"), systemImage: "checkmark")
                         } else {
-                            Text("CLI default")
+                            Text(L("CLI default"))
                         }
                     }
                     Divider()
@@ -256,7 +256,7 @@ public struct AgentSettingsSection: View {
                 .menuStyle(.borderlessButton)
             } else {
                 HStack(spacing: 6) {
-                    Text(isProbing ? "Loading models…" : (preferences.model ?? "CLI default"))
+                    Text(isProbing ? L("Loading models…") : (preferences.model ?? L("CLI default")))
                         .font(.system(size: 12.5))
                         .foregroundStyle(tokens.mutedColor)
                         .lineLimit(1)
@@ -275,7 +275,7 @@ public struct AgentSettingsSection: View {
 
     private var effortRow: some View {
         HStack(spacing: 10) {
-            Text("Effort")
+            Text(L("Effort"))
                 .font(.system(size: 12.5, weight: .medium))
                 .foregroundStyle(tokens.mutedColor)
                 .frame(width: 64, alignment: .leading)
@@ -311,7 +311,7 @@ public struct AgentSettingsSection: View {
 
     private func adapterBanner(command: String) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("\(preferences.agent.name) needs its ACP adapter:")
+            Text(L("\(preferences.agent.name) needs its ACP adapter:"))
                 .font(.system(size: 11.5, weight: .medium))
             Text(command)
                 .font(.system(size: 11, design: .monospaced))
@@ -325,9 +325,9 @@ public struct AgentSettingsSection: View {
             HStack(spacing: 8) {
                 if isInstallingAdapter {
                     ProgressView().controlSize(.small)
-                    Text("Installing…").font(.system(size: 11.5)).foregroundStyle(tokens.mutedColor)
+                    Text(L("Installing…")).font(.system(size: 11.5)).foregroundStyle(tokens.mutedColor)
                 } else {
-                    Button("Install ACP Adapter") {
+                    Button(L("Install ACP Adapter")) {
                         isInstallingAdapter = true
                         installError = nil
                         let preset = preferences.agent
@@ -375,9 +375,9 @@ public struct AgentSettingsSection: View {
         if let selected = preferences.model { return selected }
         if let current = probedModels?.current,
            let match = choices.first(where: { $0.id == current }) {
-            return "\(match.name) (default)"
+            return L("\(match.name) (default)")
         }
-        return "CLI default"
+        return L("CLI default")
     }
 
     private func refreshStatuses() async {
@@ -433,14 +433,14 @@ public struct AgentSettingsSection: View {
     private var controller: HostedWindowController?
 
     public init(
-        title: String = "AI Agent",
+        title: String? = nil,
         frameName: String = "AgentSettings",
         agents: [ACPAgentPreset] = ACPAgentPreset.all,
         showsSandbox: Bool = true,
         preferences: AgentChatPreferences? = nil,
         theme: ThemeStore
     ) {
-        self.title = title
+        self.title = title ?? L("AI Agent")
         self.frameName = frameName
         self.agents = agents
         self.showsSandbox = showsSandbox
@@ -466,7 +466,7 @@ public struct AgentSettingsSection: View {
                 },
                 rootView: { [unowned self] in
                     VStack(alignment: .leading, spacing: 14) {
-                        ThemedSection("AI Agent", tokens: theme.tokens) {
+                        ThemedSection(L("AI Agent"), tokens: theme.tokens) {
                             AgentSettingsSection(
                                 preferences: preferences,
                                 tokens: theme.tokens,

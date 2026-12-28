@@ -5,6 +5,7 @@
 //
 // Every app window (Settings, Welcome, update progress, browser windows) uses this class. Close
 // and other window controls are `StripButton`s in `strip`, never buttons inside the content.
+import BobukCore
 import AppKit
 import SwiftUI
 
@@ -156,7 +157,7 @@ import SwiftUI
     public init(contentRect: NSRect, style: ChromeStyle = .system, leading: [StripButton] = [],
                 trailing: [StripButton] = [], resizable: Bool = true, showsTitle: Bool = false,
                 accentHeight: CGFloat = ChromeMetrics.accentHeight) {
-        let close = StripButton(glyph: .close, label: "Close · ⌘W")
+        let close = StripButton(glyph: .close, label: L("Close · ⌘W"))
         strip = ChromeStrip(closeButton: close, leading: leading, trailing: trailing)
         chromeStyle = style
         var mask: NSWindow.StyleMask = [.titled, .closable, .miniaturizable, .fullSizeContentView]

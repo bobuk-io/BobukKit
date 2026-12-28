@@ -129,13 +129,13 @@ struct ChatMarkdownView: View, Equatable {
                         HStack(spacing: 4) {
                             Image(systemName: copiedCodeIndex == index ? "checkmark" : "doc.on.doc")
                                 .font(.system(size: scaled(10)))
-                            Text(copiedCodeIndex == index ? "Copied" : "Copy")
+                            Text(copiedCodeIndex == index ? L("Copied") : L("Copy"))
                                 .font(.system(size: scaled(10.5), weight: .medium))
                         }
                         .foregroundStyle(copiedCodeIndex == index ? accent : muted)
                     }
                     .buttonStyle(.plain)
-                    .help("Copy raw code")
+                    .help(L("Copy raw code"))
                 }
                 .padding(.horizontal, 10)
                 .padding(.top, 6)
@@ -378,10 +378,10 @@ public struct ChatAssistantReply<Activity: View>: View {
                 ChatCopiedPill(colors: colors, scale: CGFloat(textScale))
             } else if hovered, !markdown.isEmpty {
                 HStack(spacing: 6) {
-                    ChatPillButton(title: "Copy Markdown", systemImage: "doc.on.doc", colors: colors,
+                    ChatPillButton(title: L("Copy Markdown"), systemImage: "doc.on.doc", colors: colors,
                                    scale: CGFloat(textScale)) { copy(.copyMarkdown) }
                     if let onRegenerate {
-                        ChatPillButton(title: "Regenerate", systemImage: "arrow.clockwise", colors: colors,
+                        ChatPillButton(title: L("Regenerate"), systemImage: "arrow.clockwise", colors: colors,
                                        scale: CGFloat(textScale), action: onRegenerate)
                     }
                 }
@@ -393,12 +393,12 @@ public struct ChatAssistantReply<Activity: View>: View {
         .onHover { hovered = $0 }
         .onTapGesture(count: 2) { copy(.doubleClick) }
         .contextMenu {
-            Button("Copy Markdown") { copy(.copyMarkdown) }
+            Button(L("Copy Markdown")) { copy(.copyMarkdown) }
             if let onRegenerate {
-                Button("Regenerate", action: onRegenerate)
+                Button(L("Regenerate"), action: onRegenerate)
             }
         }
-        .help("Double-click to copy raw Markdown")
+        .help(L("Double-click to copy raw Markdown"))
     }
 }
 
@@ -444,7 +444,7 @@ struct ChatCopiedPill: View {
         HStack(spacing: 4) {
             Image(systemName: "checkmark")
                 .font(.system(size: 9.5 * scale, weight: .semibold))
-            Text("Copied Markdown")
+            Text(L("Copied Markdown"))
                 .font(.system(size: 10.5 * scale, weight: .medium))
         }
         .foregroundStyle(colors.accent)
