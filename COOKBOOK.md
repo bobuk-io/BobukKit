@@ -643,9 +643,13 @@ if let dir = ProcessInfo.processInfo.environment["BOBUKKIT_PREVIEW_DIR"] {
 **The kit's gallery** (`swift run BobukUIGallery .build/gallery` in the kit) shows all of this in one
 control panel (`ControlPanel` in `Examples/Gallery/main.swift`), on the standard surface and on the
 system material of macOS 26. It removes its own old files first and exits with 1 when a picture for this
-macOS is missing or a measurement in `control-panel-comparison.txt` is wrong. Two things it relies on:
+macOS is missing or a measurement in `control-panel-comparison.txt` is wrong. What it relies on:
 - `cacheDisplay` leaves the system material out, and `ImageRenderer` leaves AppKit views out. The
-  gallery draws the material with the second and the content over it with the first.
+  gallery draws the bare material with the second and the content over it with the first. The veil, the
+  strip and the border belong to the content only: drawn in both, an 80% veil becomes 96% and hides the
+  material. The gallery fails when the panel hides more than 95% of the backdrop.
+- A SwiftUI `LinearGradient` dithers differently from run to run. Draw a backdrop with Core Graphics when
+  pictures are compared pixel by pixel.
 - Set Reduce Transparency and Reduce Motion for one view with
   `.environment(\._accessibilityReduceTransparency, true)` and `\._accessibilityReduceMotion`, never in
   System Settings. `.environment(\.accessibilityEnabled, true)` makes SwiftUI build the accessibility

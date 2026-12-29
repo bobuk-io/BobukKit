@@ -1,3 +1,4 @@
+import Accelerate
 import AppKit
 import BobukCore
 import SwiftUI
@@ -373,6 +374,17 @@ struct FocusMotion<Value: Equatable>: ViewModifier {
     }
 }
 
+/// The panel color between the system material and the content.
+enum MaterialVeil { static let opacity = 0.8 }
+
+/// The system material alone, in the shape of the panel.
+@available(macOS 26, *)
+struct PanelGlass: View {
+    var body: some View {
+        Color.clear.glassEffect(.regular, in: RoundedRectangle(cornerRadius: PickerMetrics.panelRadius, style: .circular))
+    }
+}
+
 /// The accent rule and the border of `pickerPanel` over the system material. A veil of the panel color
 /// keeps the text readable on any ground; the tint of the material itself renders wrong offline.
 @available(macOS 26, *)
@@ -382,8 +394,8 @@ struct MaterialSurface: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: PickerMetrics.panelRadius, style: .circular)
         ZStack(alignment: .top) {
-            Color.clear.glassEffect(.regular, in: shape)
-            shape.fill(Color(nsColor: palette.surface).opacity(0.8))
+            PanelGlass()
+            shape.fill(Color(nsColor: palette.surface).opacity(MaterialVeil.opacity))
             Rectangle().fill(Color(nsColor: palette.accent)).frame(height: PickerMetrics.accentHeight)
             shape.inset(by: PickerMetrics.borderWidth / 2)
                 .stroke(Color(nsColor: palette.border), lineWidth: PickerMetrics.borderWidth)
@@ -550,13 +562,16 @@ struct PanelRender {
     static let pixels: CGFloat = 2
     let shot: PanelShot
     let bitmap: NSBitmapImageRep
+    /// The bare colors behind the panel, without the material.
+    let backdrop: NSBitmapImageRep
     let palette: PickerPalette
     /// In points from the top left corner of the panel.
     let frames: [String: CGRect]
     let size: CGSize
 
-    /// The color at a point of the panel.
-    func color(_ x: CGFloat, _ y: CGFloat) -> RGB {
+    /// The color at a point of the panel, or of the backdrop behind it.
+    func color(_ x: CGFloat, _ y: CGFloat, behind: Bool = false) -> RGB {
+        let bitmap = behind ? backdrop : bitmap
         let x = Int((x + Self.margin) * Self.pixels), y = Int((y + Self.margin) * Self.pixels)
         guard let data = bitmap.bitmapData, (0..<bitmap.pixelsWide).contains(x), (0..<bitmap.pixelsHigh).contains(y) else {
             return RGB(r: 0, g: 0, b: 0)
@@ -564,6 +579,44 @@ struct PanelRender {
         // The bytes are sRGB; `colorAt` would read them as calibrated RGB.
         let pixel = data + y * bitmap.bytesPerRow + x * 4
         return RGB(r: Double(pixel[0]) / 255, g: Double(pixel[1]) / 255, b: Double(pixel[2]) / 255)
+    }
+
+    /// One veil over the material hides about 90% of the backdrop, a second one 97% and more: then the
+    /// picture no longer shows the material.
+    static let materialCover = MaterialVeil.opacity...0.95
+
+    /// The part of the backdrop that the panel hides, from 0 to 1, measured on the free left edge beside the
+    /// rows. Each point counts by its distance to the panel color; nil when they are nowhere far enough apart.
+    func backdropCover() -> Double? {
+        guard let surface = palette.surface.rgb, let first = frames["row plain"], let last = frames["row destructive"] else { return nil }
+        var product = 0.0, square = 0.0
+        for y in stride(from: first.minY, to: last.maxY, by: 0.5) {
+            let seen = color(3, y), ground = color(3, y, behind: true)
+            for channel in [\RGB.r, \.g, \.b] {
+                let distance = surface[keyPath: channel] - ground[keyPath: channel]
+                product += (seen[keyPath: channel] - ground[keyPath: channel]) * distance
+                square += distance * distance
+            }
+        }
+        return square > 0.5 ? product / square : nil
+    }
+
+    /// The mean and the largest difference of a channel, in steps of 255, inside the panel.
+    func difference(from other: PanelRender, inset: CGFloat = 16) -> (mean: Double, max: Int)? {
+        guard let a = bitmap.bitmapData, let b = other.bitmap.bitmapData, size == other.size else { return nil }
+        let edge = Int((Self.margin + inset) * Self.pixels), rows = edge..<(bitmap.pixelsHigh - edge)
+        let count = (bitmap.pixelsWide - 2 * edge) * 4, length = vDSP_Length(count)
+        guard count > 0, !rows.isEmpty else { return nil }
+        var one = [Float](repeating: 0, count: count), two = one, sum = 0.0, most: Float = 0
+        for y in rows {
+            vDSP_vfltu8(a + y * bitmap.bytesPerRow + edge * 4, 1, &one, 1, length)
+            vDSP_vfltu8(b + y * other.bitmap.bytesPerRow + edge * 4, 1, &two, 1, length)
+            let steps = vDSP.absolute(vDSP.subtract(one, two))
+            sum += Double(vDSP.sum(steps))
+            most = max(most, vDSP.maximum(steps))
+        }
+        // The fourth channel, alpha, is 255 in both.
+        return (sum / Double(rows.count * count / 4 * 3), Int(most))
     }
 
     /// The best contrast of a text pixel in `frame` with the ground at the frame's left edge.
@@ -597,10 +650,20 @@ func removeColor(_ bitmap: NSBitmapImageRep) {
     }
 }
 
+/// The colors behind the panel. A SwiftUI gradient dithers differently from run to run; this one gives
+/// the same pixels every time, so two opaque pictures can be compared exactly.
+func drawBackdrop(in bitmap: NSBitmapImageRep, dark: Bool) throws {
+    let colors = (dark ? [0x5E5CE6, 0x000000, 0x40C8E0] : [0x32ADE6, 0xFFFFFF, 0xFF9500]).map(RGB.init(hex:))
+        .map { CGColor(srgbRed: $0.r, green: $0.g, blue: $0.b, alpha: 1) }
+    guard let context = NSGraphicsContext(bitmapImageRep: bitmap)?.cgContext, let space = CGColorSpace(name: CGColorSpace.sRGB),
+          let gradient = CGGradient(colorsSpace: space, colors: colors as CFArray, locations: nil) else { throw CocoaError(.fileWriteUnknown) }
+    context.drawLinearGradient(gradient, start: CGPoint(x: 0, y: bitmap.size.height), end: CGPoint(x: bitmap.size.width, y: 0), options: [])
+}
+
 /// Draws the panel without a window on the screen. `cacheDisplay` draws the real views but not the
 /// system material, and `ImageRenderer` draws the material but not AppKit views: the picture is the
-/// ground with the material below, the content above. It approximates the material: the live blur and
-/// refraction exist only in the window server.
+/// ground with the bare material below, the content with the veil, the strip and the border above. It
+/// approximates the material: the live blur and refraction exist only in the window server.
 @MainActor func renderPanel(_ shot: PanelShot) throws -> PanelRender {
     let palette = ThemeTokens(colors: ThemePreset.amber.colors(dark: shot.dark)).pickerPalette()
     let frames = PanelFrames()
@@ -633,24 +696,26 @@ func removeColor(_ bitmap: NSBitmapImageRep) {
     let content = try bitmap()
     hosting.cacheDisplay(in: hosting.bounds, to: content)
 
-    let ground = ImageRenderer(content: ZStack {
-        LinearGradient(colors: shot.dark ? [.indigo, .black, .teal] : [.cyan, .white, .orange], startPoint: .topLeading, endPoint: .bottomTrailing)
-        if #available(macOS 26, *), shot.surface.fill(reduceTransparency: shot.reduceTransparency) == .material {
-            MaterialSurface(palette: palette).padding(PanelRender.margin)
+    let backdrop = try bitmap()
+    try drawBackdrop(in: backdrop, dark: shot.dark)
+    guard var groundImage = backdrop.cgImage, let contentImage = content.cgImage else { throw CocoaError(.fileWriteUnknown) }
+    if #available(macOS 26, *), shot.surface.fill(reduceTransparency: shot.reduceTransparency) == .material {
+        let glass = ImageRenderer(content: ZStack {
+            Image(decorative: groundImage, scale: PanelRender.pixels)
+            PanelGlass().padding(PanelRender.margin)
         }
+        .frame(width: size.width, height: size.height)
+        .environment(\.colorScheme, shot.dark ? .dark : .light))
+        glass.scale = PanelRender.pixels
+        guard let image = glass.cgImage else { throw CocoaError(.fileWriteUnknown) }
+        groundImage = image
     }
-    .frame(width: size.width, height: size.height)
-    .environment(\.colorScheme, shot.dark ? .dark : .light))
-    ground.scale = PanelRender.pixels
-    guard let groundImage = ground.cgImage, let contentImage = content.cgImage else { throw CocoaError(.fileWriteUnknown) }
     let result = try bitmap()
     guard let context = NSGraphicsContext(bitmapImageRep: result) else { throw CocoaError(.fileWriteUnknown) }
-    let bounds = CGRect(origin: .zero, size: size)
-    context.cgContext.draw(groundImage, in: bounds)
-    context.cgContext.draw(contentImage, in: bounds)
+    for image in [groundImage, contentImage] { context.cgContext.draw(image, in: CGRect(origin: .zero, size: size)) }
     context.flushGraphics()
     if shot.gray { removeColor(result) }
-    return PanelRender(shot: shot, bitmap: result, palette: palette, frames: frames.parts,
+    return PanelRender(shot: shot, bitmap: result, backdrop: backdrop, palette: palette, frames: frames.parts,
                        size: CGSize(width: size.width - 2 * PanelRender.margin, height: size.height - 2 * PanelRender.margin))
 }
 
@@ -667,6 +732,11 @@ func removeColor(_ bitmap: NSBitmapImageRep) {
     if !shot.gray, let accent = render.palette.accent.rgb {
         let seen = [0.25, 0.5, 0.75].map { render.color(render.size.width * $0, 1) }
         check(seen.allSatisfy { max(abs($0.r - accent.r), abs($0.g - accent.g), abs($0.b - accent.b)) < 0.03 }, "branded strip \(seen[1].hex)")
+    }
+    if !shot.gray, #available(macOS 26, *), shot.surface.fill(reduceTransparency: shot.reduceTransparency) == .material {
+        let cover = render.backdropCover()
+        check(cover.map(PanelRender.materialCover.contains) ?? false,
+              "material and panel color hide \(cover.map { number($0 * 100) + "%" } ?? "an unknown part") of the backdrop")
     }
     let rows = ControlPanel.items.compactMap { render.frames["row " + $0.id] }
     let height = PickerMetrics.rowHeight * shot.scale
@@ -725,9 +795,12 @@ func layoutDifferences(_ a: PanelRender, _ b: PanelRender) -> [String] {
             let twin = standard[index]
             let differences = layoutDifferences(twin, render)
             note(differences.isEmpty, "\(shot.name) has the layout of \(twin.shot.name) \(differences.joined(separator: ", "))")
-            let same = twin.bitmap.tiffRepresentation == render.bitmap.tiffRepresentation
-            if shot.reduceTransparency { note(same, "\(shot.name) is opaque: the same pixels as \(twin.shot.name)") }
-            else { note(!same, "\(shot.name) shows the material") }
+            guard let difference = render.difference(from: twin) else { continue } // another size: a fault already
+            if shot.reduceTransparency {
+                note(twin.bitmap.tiffRepresentation == render.bitmap.tiffRepresentation, "\(shot.name) is opaque: the same pixels as \(twin.shot.name)")
+            } else {
+                note(difference.mean > 0.5, "\(shot.name) shows the material: differs by \(String(format: "%.2f", difference.mean))/255 on average, \(difference.max)/255 at most")
+            }
         }
     }
     try Data((lines.joined(separator: "\n") + "\n").utf8).write(to: output.appendingPathComponent(GalleryOutput.comparison))

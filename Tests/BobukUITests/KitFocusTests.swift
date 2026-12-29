@@ -490,6 +490,8 @@ import Testing
             twin.surface = .material
             let material = try renderPanel(twin)
             #expect(inspect(material).faults == [] && layoutDifferences(standard, material) == [])
+            // One veil, not two: the material below stays visible in the picture.
+            if !shot.gray { #expect(PanelRender.materialCover.contains(try #require(material.backdropCover()))) }
         }
     }
 }

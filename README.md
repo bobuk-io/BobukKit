@@ -134,7 +134,8 @@ Scripts/sync.sh /path/to/app    # once, for a fresh app that has no update_bobuk
 The gallery draws the same control panel twice, as `control-panel-standard-*.png` and, on macOS 26,
 `control-panel-material-*.png`: light and dark, 100% and 200%, Reduce Transparency, Reduce Motion and
 gray. `control-panel-comparison.txt` has the macOS version and the measurements: strip, rows, outline
-contrast, risk labels, equal layout. On macOS 14 and 15 it has only the standard panel and says so. The
+contrast, risk labels, equal layout, how much of the backdrop the material variant hides and how much
+the two variants differ. On macOS 14 and 15 it has only the standard panel and says so. The
 material pictures approximate the material: its live blur exists only on the screen.
 
 A changed `Package.resolved` and changed files in `Scripts/` are one change: they need a new commit
