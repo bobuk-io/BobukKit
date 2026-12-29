@@ -8,7 +8,7 @@ import BobukCore
 /// The runner and the updater choice of the app. `brew` and `open` are fake scripts in a temporary
 /// folder: no test runs the real Homebrew, touches /Applications or opens an app.
 @MainActor
-@Suite(.serialized) struct HomebrewUpdateTests {
+@Suite(.serialized, .timeLimit(.minutes(1))) struct HomebrewUpdateTests {
     private let root: URL
     private let fm = FileManager.default
     /// Spaces in the names exercise the quoting of the helper script, as "Splash Finish.app" does.
@@ -65,16 +65,22 @@ import BobukCore
         let watcher = HomebrewUpdateRunner(app: demo, install: nil, appPID: pid, base: root.appendingPathComponent("runs"),
                                            viewerSource: nil, pollInterval: 0.05)
         var seen: [String] = []
-        let outcome = try await withCheckedThrowingContinuation { continuation in
-            watcher.watch(directory, onOutput: { seen.append($0) }, onFinish: { continuation.resume(returning: $0) })
-        }
+        let outcome = try await result { watcher.watch(directory, onOutput: { seen.append($0) }, onFinish: $0) }
         return (watcher, outcome, seen)
     }
 
     private func finish(_ runner: HomebrewUpdateRunner, output: ((String) -> Void)? = nil) async throws -> HomebrewUpdateOutcome {
-        try await withCheckedThrowingContinuation { continuation in
-            let started = runner.start(onOutput: { output?($0) }, onFinish: { continuation.resume(returning: $0) })
-            if !started { continuation.resume(throwing: CancellationError()) }
+        try await result { runner.start(onOutput: { output?($0) }, onFinish: $0) }
+    }
+
+    /// Waits in steps, not in a continuation: a wait that ignores the cancel of its task would also
+    /// ignore the time limit of the suite, and one stuck run would hold a release.
+    private func result(of begin: (@escaping (HomebrewUpdateOutcome) -> Void) -> Bool) async throws -> HomebrewUpdateOutcome {
+        var outcome: HomebrewUpdateOutcome?
+        guard begin({ outcome = $0 }) else { throw CancellationError() }
+        while true {
+            if let outcome { return outcome }
+            try await Task.sleep(for: .milliseconds(10))
         }
     }
 
@@ -266,9 +272,9 @@ import BobukCore
         _ = runner.start(onOutput: { _ in }, onFinish: { _ in })
         let directory = try #require(runner.directory)
         let watcher = HomebrewUpdateRunner(app: demo, install: nil, base: root.appendingPathComponent("runs"), pollInterval: 0.05)
-        let outcome = try await withCheckedThrowingContinuation { continuation in
-            watcher.watch(directory, onOutput: { _ in }, onFinish: { continuation.resume(returning: $0) })
-            watcher.cancel()
+        let outcome = try await result { finish in
+            defer { watcher.cancel() }
+            return watcher.watch(directory, onOutput: { _ in }, onFinish: finish)
         }
         guard case .cancelled = outcome else { Issue.record("Expected a cancel, got \(outcome)"); return }
         watcher.acknowledge(relaunch: false)

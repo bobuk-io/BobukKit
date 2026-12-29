@@ -590,6 +590,9 @@ if let title = updates.menuTitle { /* menu item -> updates.checkForUpdates() */ 
 
 - The update runs `brew upgrade --cask --greedy <tap>/<cask>` and refreshes the taps first
   (`HOMEBREW_AUTO_UPDATE_SECS=0`), so a release from minutes ago is found.
+- **Cancel and a lost helper.** `HomebrewUpdateRunner.cancel()` works at any moment after `start`: brew
+  stops with everything it started, and the result is `.cancelled`. When the helper process dies without
+  a result, the run ends with `.failed(exitCode: -1, …)` and the reason, and brew is stopped too.
 - **Untrusted tap.** Homebrew loads casks of non-official taps only after `brew trust`. When brew
   refuses the app's own cask ("Refusing to load cask … from untrusted tap"), the window says so and
   offers **Trust and Update**: on that click only, it runs `brew trust --cask <tap>/<cask>` (this

@@ -23,6 +23,11 @@ import Foundation
 /// `Caskroom/<cask>/<version>/<App>.app`, resolved, because an upgrade removes the old version folder;
 /// the old place only when no record is left. With no installed copy at all, the viewer shows the
 /// result unless someone has already seen it.
+///
+/// A cancel is the file `cancel` in the run folder, never a signal: it is safe at any moment, also
+/// before the helper has read its first line. The helper stops brew with everything brew started.
+/// The run folder also has the pids of the helper and of brew (`helper.pid`, `brew.pid`), so any
+/// copy notices a helper that died without a result, stops the brew it left and reports the end.
 /// Who shows a run, given explicitly by how the process was started.
 public enum HomebrewUpdateRole: Equatable, Sendable {
     /// The copy that started the update from its menu.
@@ -136,6 +141,9 @@ public final class HomebrewUpdateRunner {
             return true
         }
         helper = process
+        // For a copy that only watches this run and has no `Process` to ask.
+        try? String(process.processIdentifier)
+            .write(to: folder.appendingPathComponent("helper.pid"), atomically: false, encoding: .utf8)
         begin(folder, onOutput: onOutput, onFinish: onFinish)
         return true
     }
@@ -165,15 +173,11 @@ public final class HomebrewUpdateRunner {
         poll()
     }
 
-    /// Stops brew. The result is a cancel, never a success. A watching copy has no helper of its
-    /// own; it asks the helper through the run folder.
+    /// Asks the helper through the run folder to stop brew, at any moment after `start` or `watch`.
+    /// The result is a cancel, never a success, unless brew was already done.
     public func cancel() {
         guard isRunning, let directory else { return }
-        if let helper, helper.isRunning {
-            helper.terminate()
-        } else {
-            try? Data().write(to: directory.appendingPathComponent("cancel"))
-        }
+        try? Data().write(to: directory.appendingPathComponent("cancel"))
     }
 
     /// Acknowledges the result for `role`. Returns true when this process should quit now so
@@ -235,7 +239,10 @@ public final class HomebrewUpdateRunner {
             lastOutput = output
             onOutput?(output)
         }
-        guard let outcome = Self.outcome(in: directory) else { return }
+        // The helper first, then the status: it may write the result and exit between the two looks.
+        let helperIsGone = helperIsGone(in: directory)
+        guard let outcome = Self.outcome(in: directory)
+            ?? (helperIsGone ? Self.endWithoutHelper(in: directory) : nil) else { return }
         timer?.invalidate()
         timer = nil
         helper = nil
@@ -243,6 +250,27 @@ public final class HomebrewUpdateRunner {
         onOutput = nil
         onFinish = nil
         finish?(outcome)
+    }
+
+    /// True when no helper is left to write the result. Without a readable `helper.pid` a watching
+    /// copy does not know, and goes on waiting.
+    private func helperIsGone(in directory: URL) -> Bool {
+        if let helper { return !helper.isRunning }
+        return RecordedProcess(directory.appendingPathComponent("helper.pid"))?.isAlive == false
+    }
+
+    /// The result of a run whose helper died before it wrote one: brew has nobody to watch it any
+    /// more, so it is stopped too.
+    private static func endWithoutHelper(in directory: URL) -> HomebrewUpdateOutcome {
+        let request = directory.appendingPathComponent("cancel")
+        let cancelled = FileManager.default.fileExists(atPath: request.path)
+        // The request before the pid: a brew that is only about to start sees one or is seen by the other.
+        try? Data().write(to: request)
+        RecordedProcess(directory.appendingPathComponent("brew.pid"))?.stop()
+        let output = output(in: directory)
+        if cancelled { return .cancelled(output: output) }
+        let reason = L("The update helper stopped without a result, so the update may be incomplete. Try again.")
+        return .failed(exitCode: -1, output: output.isEmpty ? reason : output + "\n" + reason)
     }
 
     public static func output(in directory: URL) -> String {
@@ -267,6 +295,7 @@ public final class HomebrewUpdateRunner {
     dir=$1; app=$2; caskroom=$3; opener=$4; bundle=$5; executable=$6; shift 6
     viewer="$dir/viewer/$bundle/Contents/MacOS/$executable"
     trap '' HUP
+    trap ': >"$dir/cancel"' TERM INT
     alive() { p=$(cat "$dir/pid" 2>/dev/null); [ -n "$p" ] && kill -0 "$p" 2>/dev/null; }
     target() {
       found=""
@@ -291,12 +320,17 @@ public final class HomebrewUpdateRunner {
         show
       fi
     }
-    "$@" >"$dir/output.log" 2>&1 </dev/null &
+    # The shell records its pid and then becomes brew, so brew never runs unrecorded.
+    # With job control brew gets a process group of its own, for a stop with all that it started.
+    if (set -m) 2>/dev/null; then set -m; fi
+    /bin/sh -c 'printf "%s\n" "$$" >"$0/brew.pid"; [ -e "$0/cancel" ] && exit 143; exec "$@"' \
+      "$dir" "$@" >"$dir/output.log" 2>&1 </dev/null &
     child=$!
-    trap ': >"$dir/cancelled"; kill -TERM "$child" 2>/dev/null' TERM INT
+    set +m 2>/dev/null
+    stop() { kill -TERM -- "-$child" 2>/dev/null || kill -TERM "$child" 2>/dev/null; }
     last=0
     while kill -0 "$child" 2>/dev/null; do
-      if [ -e "$dir/cancel" ] && [ ! -e "$dir/cancelled" ]; then : >"$dir/cancelled"; kill -TERM "$child" 2>/dev/null; fi
+      if [ -e "$dir/cancel" ] && [ ! -e "$dir/cancelled" ]; then : >"$dir/cancelled"; stop; fi
       if ! alive; then
         now=$(date +%s)
         if [ $((now - last)) -ge 10 ]; then
@@ -305,9 +339,10 @@ public final class HomebrewUpdateRunner {
       fi
       sleep 0.2
     done
-    wait "$child"; code=$?
-    printf '%s\n' "$code" >"$dir/status.tmp" && mv "$dir/status.tmp" "$dir/status"
     trap '' TERM INT
+    wait "$child"; code=$?
+    if [ -e "$dir/cancel" ] && [ "$code" -ne 0 ]; then : >"$dir/cancelled"; fi
+    printf '%s\n' "$code" >"$dir/status.tmp" && mv "$dir/status.tmp" "$dir/status"
     gone=0
     while [ ! -e "$dir/handled" ] && [ "$gone" -lt 50 ]; do
       if alive; then gone=0; else gone=$((gone + 1)); fi
@@ -317,4 +352,38 @@ public final class HomebrewUpdateRunner {
     while alive; do sleep 0.2; done
     final
     """#
+}
+
+/// A process whose pid is in a file. The pid may belong to another process by now, so only one that
+/// started before the file was written counts.
+private struct RecordedProcess {
+    let pid: pid_t
+    private let recorded: Date
+
+    init?(_ file: URL) {
+        guard let text = try? String(contentsOf: file, encoding: .utf8),
+              let pid = pid_t(text.trimmingCharacters(in: .whitespacesAndNewlines)), pid > 1,
+              let date = (try? FileManager.default.attributesOfItem(atPath: file.path))?[.modificationDate] as? Date
+        else { return nil }
+        self.pid = pid
+        recorded = date
+    }
+
+    /// The process group, or nil when the process has ended.
+    private var group: pid_t? {
+        var info = proc_bsdinfo()
+        let size = Int32(MemoryLayout<proc_bsdinfo>.size)
+        guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size,
+              info.pbi_status != UInt32(SZOMB) else { return nil }
+        let started = Double(info.pbi_start_tvsec) + Double(info.pbi_start_tvusec) / 1_000_000
+        return started <= recorded.timeIntervalSince1970 + 1 ? pid_t(info.pbi_pgid) : nil
+    }
+
+    var isAlive: Bool { group != nil }
+
+    /// Stops it, with its process group when it leads one.
+    func stop() {
+        guard let group else { return }
+        kill(group == pid ? -pid : pid, SIGTERM)
+    }
 }
