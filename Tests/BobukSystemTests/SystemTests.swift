@@ -188,6 +188,24 @@ import Testing
         #expect(folderChanges > before)
         withExtendedLifetime((fileWatcher, folderWatcher)) {}
     }
+
+    /// `FileWatcher(folder:)` needs its folder; the file watcher of the same URL tells when the folder comes and goes.
+    @Test func reportsAFolderThatAppearsAndDisappears() async throws {
+        let parent = FileManager.default.temporaryDirectory.appendingPathComponent("bobukkit-watch-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: parent) }
+        let folder = parent.appendingPathComponent("micro")
+        var changes = 0
+        let watcher = FileWatcher(url: folder, debounce: 0.05) { changes += 1 }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        for _ in 0..<40 where changes == 0 { try await Task.sleep(for: .milliseconds(50)) }
+        #expect(changes >= 1)
+        let before = changes
+        try FileManager.default.removeItem(at: folder)
+        for _ in 0..<40 where changes == before { try await Task.sleep(for: .milliseconds(50)) }
+        #expect(changes > before)
+        withExtendedLifetime(watcher) {}
+    }
 }
 
 @MainActor @Suite struct HotkeyRecordingGateTests {

@@ -368,6 +368,21 @@ OLD
 
 # test_spm_consumer.sh: a good app passes; each broken contract fails with its reason.
 section_consumer() {
+    # consumers.txt names the six apps that take this kit, each once. Only the list is read, no app.
+    local apps=(../ting ../lowkey ../splash-fihish ../HAScS ../groundwork ../Ahti) list="$TMP/consumers.txt" app
+    six_consumers() { # list file
+        diff <(printf '%s\n' "${apps[@]}" | sort) <(sed -E 's/^[[:space:]]+|[[:space:]]+$//g; /^(#|$)/d' "$1" | sort) ||
+            { echo "$1 is not the list of the six apps"; return 1; }
+    }
+    passes six_consumers "$ROOT/consumers.txt"
+    for app in "${apps[@]}"; do
+        grep -vxF -- "$app" "$ROOT/consumers.txt" > "$list" || true
+        refuses "^< $app\$" six_consumers "$list"
+        { cat "$ROOT/consumers.txt"; echo "$app"; } > "$list"
+        refuses "^> $app\$" six_consumers "$list"
+    done
+    { cat "$ROOT/consumers.txt"; echo ../another; } > "$list"
+    refuses '^> \.\./another$' six_consumers "$list"
     pinned_world
     echo license > "$APP/LICENSE"; echo notices > "$APP/THIRD_PARTY_NOTICES.md"
     passes update; commit 'kit A'

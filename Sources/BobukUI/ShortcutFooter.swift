@@ -66,7 +66,7 @@ public struct ShortcutFooter: View {
 
     public var body: some View {
         HStack(alignment: .center, spacing: 8 * scale) {
-            HintFlowLayout(scale: scale) {
+            FlowLayout(spacing: PickerMetrics.footerSpacing * scale, lineSpacing: PickerMetrics.footerLineSpacing * scale) {
                 ForEach(hints) { hint in
                     if let help = hint.help { group(hint).help(help) } else { group(hint) }
                 }
@@ -98,49 +98,10 @@ public struct ShortcutFooter: View {
     }
 }
 
-/// Deterministic geometry, also used by tests without presenting a window.
+/// The geometry of the hints, for tests without a window.
 enum HintPacking {
     static func frames(sizes: [CGSize], width: CGFloat, scale: CGFloat = 1) -> [CGRect] {
-        var x: CGFloat = 0
-        var y: CGFloat = 0
-        var lineHeight: CGFloat = 0
-        return sizes.map { size in
-            if x > 0 && x + size.width > width {
-                x = 0
-                y += lineHeight + PickerMetrics.footerLineSpacing * scale
-                lineHeight = 0
-            }
-            let frame = CGRect(origin: CGPoint(x: x, y: y), size: size)
-            x += size.width + PickerMetrics.footerSpacing * scale
-            lineHeight = max(lineHeight, size.height)
-            return frame
-        }
-    }
-}
-
-private struct HintFlowLayout: Layout {
-    let scale: CGFloat
-
-    private func frames(width: CGFloat?, subviews: Subviews) -> [CGRect] {
-        let sizes = subviews.map { view in
-            let ideal = view.sizeThatFits(.unspecified)
-            guard let width, width.isFinite else { return ideal }
-            return view.sizeThatFits(ProposedViewSize(width: min(ideal.width, max(0, width)), height: nil))
-        }
-        return HintPacking.frames(sizes: sizes, width: width ?? .infinity, scale: scale)
-    }
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let frames = frames(width: proposal.width, subviews: subviews)
-        return CGSize(width: proposal.width.flatMap { $0.isFinite ? $0 : nil } ?? frames.map(\.maxX).max() ?? 0,
-                      height: frames.map(\.maxY).max() ?? 0)
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let frames = frames(width: bounds.width, subviews: subviews)
-        for (view, frame) in zip(subviews, frames) {
-            view.place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
-                       anchor: .topLeading, proposal: ProposedViewSize(frame.size))
-        }
+        FlowLayout.frames(sizes: sizes, width: width, spacing: PickerMetrics.footerSpacing * scale,
+                          lineSpacing: PickerMetrics.footerLineSpacing * scale)
     }
 }

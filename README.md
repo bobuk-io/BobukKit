@@ -3,13 +3,13 @@
 The name is a Ukrainian pun: **Бобук Кіт** — “Bobuk the Cat”. Bobuk is the
 author's name, and Ukrainian **кіт** means “cat”. A toolkit with a cat in its name. :)
 
-The shared library of the native bobuk-io apps (Ting, lowkey, Splash Finish, HAScS): their
+The shared library of the native bobuk-io apps (Ting, lowkey, Splash Finish, HAScS, Groundwork, Ahti): their
 window shell, panels, controls, system services, Homebrew updates and the release kit.
 Canonical repository: https://github.com/bobuk-io/BobukKit. Requires macOS 14 and Swift 6.2.
 **Before you write a window, a panel, a button style, a theme, a hotkey, a file store, a process
 runner or an update flow in an app, find it in the catalog below.** If it is missing and two apps
 need it, add it here, not to the app. Agents: read `AGENTS.md` and **`COOKBOOK.md`** (copy-pasteable
-recipes, exact API signatures, and known macOS/Swift 6 pitfalls). In an app, read them in the pinned
+recipes, exact API signatures, and known macOS/Swift 6 pitfalls). When a row almost fits, see "Does it really fit?" in the cookbook. In an app, read them in the pinned
 package: `.build/checkouts/BobukKit/` (`Vendor/BobukKit/` before the app's migration).
 
 ## Catalog: task → component
@@ -18,7 +18,7 @@ package: `.build/checkouts/BobukKit/` (`Vendor/BobukKit/` before the app's migra
 | --- | --- | --- |
 | Any app window (Settings, Welcome, permissions, update progress, browser) | `ChromeWindow`: accent line, strip with close on the left, `body` for content; `setContent(view)` / `ChromeWindow.hosting(view)` for SwiftUI (no safe-area offset); `contentSize(forBody:)`; ⌘W closes and ⌘C/⌘V/⌘Z reach text fields even without an Edit menu | BobukUI |
 | A close, back, reload… button of a window | `StripButton(glyph:label:)` in `ChromeWindow(leading:trailing:)` or `strip.addTrailing` | BobukUI |
-| Show/close one window, remember its frame, release content on close | `HostedWindowController` (`prepare()` builds without showing, `sizesToFitContent`) | BobukUI |
+| Show/close one window, remember its frame, release or keep its content on close | `HostedWindowController` (`prepare()` builds without showing, `sizesToFitContent`, `releasesContentOnClose`, `onClose`). It owns the lifetime and the frame; the look is the `NSWindow` you return, usually a `ChromeWindow` | BobukUI |
 | SwiftUI content that must close or read its own window | `.windowReference(WindowReference())` | BobukUI |
 | A floating panel (launcher, inbox, prompt, HUD) | `BobukPanel(kind:)` with `onDismiss`, `onCommandKey`, `suspendDismissal()`; `swallowsOtherCommandKeys = false` when SwiftUI content has its own ⌘ shortcuts | BobukUI |
 | ⌘C/⌘V/⌘Z in a non-activating panel, ⌘Q must not quit | built into `BobukPanel`; `EditCommand.classify` | BobukUI |
@@ -29,6 +29,7 @@ package: `.build/checkouts/BobukKit/` (`Vendor/BobukKit/` before the app's migra
 | An icon that comes from data as one string: `app:<bundle id>`, `file:<path>`, `base64:<PNG or JPEG>`, an emoji or an SF Symbol name | `IconSource(text) ?? .placeholder`, `IconView(source, size:)`, `IconStore` (background loading, bounded cache) | BobukCore / BobukUI |
 | Markdown: parse it, show it in a text view with aligned tables, links and `![name](app:…)` icons | `MarkdownText.parse(_:options:)` (`.output`, `.chat`), `MarkdownRenderer`, `NSTextStorage.loadIcons()`, `textWithIconNames(in:)`, `MarkdownLinkAction.follow` | BobukCore / BobukUI |
 | Picker rows, badges, search field, shortcut hints (+ optional Settings gear), panel frame | `PickerRow`, `PickerBadge`, `PickerSearchField`, `ShortcutFooter(..., onSettings:)`, `.pickerPanel` (SwiftUI), `PickerSurfaceView` (AppKit panels); text size: `\.panelTextScale`, `.scaledFont(size:)` | BobukUI |
+| Whole views in rows that wrap: footer buttons, app tiles, tags | `FlowLayout(spacing:lineSpacing:)`, `FlowLayout.frames(sizes:width:spacing:lineSpacing:)` for a test or a layout of your own | BobukUI |
 | Keyboard focus of a row, apart from its selection | `PickerRow(selected:focused:palette:)`; `QuietButtonStyle` and `GlyphButton` outline their own focus | BobukUI |
 | Warning and destructive commands: color, symbol, tooltip and spoken text | `CommandRole` in `ShortcutHint(_:_:role:help:accessibilityDescription:)`, `QuietButtonStyle(palette:role:)`, `GlyphButton(…, role:)`; `PickerPalette.warning`, `.danger`, `.riskColor(for:)`; `ThemeTokens.warning`, `.danger` | BobukCore / BobukUI |
 | Light/dark colors from hex, the shared amber palette | `NSColor.dynamic(light:dark:)`, `BobukColors`, `PickerPalette.bobukAmber` | BobukUI |
@@ -50,20 +51,22 @@ package: `.build/checkouts/BobukKit/` (`Vendor/BobukKit/` before the app's migra
 | Accessibility permission | `AccessibilityPermission` | BobukSystem |
 | Bring an accessory app to the front | `AppActivation.activate()` (never `activate(ignoringOtherApps:)`) | BobukSystem |
 | Secrets | `KeychainItem(service:account:)` | BobukSystem |
-| Reload when a file or a folder of files changes on disk | `FileWatcher(url:)`, `FileWatcher(folder:)` | BobukSystem |
+| Reload when a file or a folder of files changes on disk | `FileWatcher(url:)`; `FileWatcher(folder:)` for the files directly in an existing folder. A folder that comes and goes, or a subfolder, needs a watcher of its own (cookbook §6) | BobukSystem |
 | Config/support paths with one env override for tests (a file like `TING_CONFIG` or a folder like `SPLASH_FINISH_HOME`) | `AppPaths` (`config`, `file`, `dataFile`, `companion`) | BobukCore |
-| One Codable value in a JSON file, explicit corrupt-file policy | `JSONFileStore` | BobukCore |
+| A path as people read it, with `~` for a given home folder | `AppPaths.abbreviated(_:home:)` | BobukCore |
+| One Codable value in a JSON file, explicit corrupt-file policy | `JSONFileStore` (`.refuseWrites` or `.backUp`; pretty JSON, no symlinks). For an existing file compare its policy first | BobukCore |
 | Atomic writes that refuse symlinks; single-instance lock | `SafeFile.write`, `FileLock` | BobukCore |
 | Most-recent-first history | `RecentList` | BobukCore |
-| Run a program with time limit, output cap and cancel | `ChildProcess.run` | BobukCore |
+| Run a program to its end with time limit, output cap and cancel | `ChildProcess.run` (async); `ChildProcess.runBlocking` in a synchronous callback. Not for a helper that must outlive the app or that needs a terminal | BobukCore |
+| Text as one word of a shell command that someone else runs | `ShellWord.quoted(_:)` | BobukCore |
 | Embed a full ACP agent chat (presets, settings picker, window controller, preferences, Markdown, attachments, headless `ask`) | `ACPAgentPreset`, `ACPAttachment`, `ACPClient`, `AgentChatSession`, `AgentChatView`, `AgentSettingsSection`, `AgentSettingsWindowController`, `AgentChatWindowController`, `AgentChatPreferences`, `.chatTextScale(_:)`, `.chatSendKey(_:)` | BobukCore / BobukUI |
 | Save and resume agent chats: read the conversation, put a saved one back, give a fresh agent session its context | `AgentChatSession.transcript`, `restoreTranscript(_:)`, `TranscriptEntry`, `prepareFirstPrompt:` | BobukUI |
 | Show an assistant reply in any chat (ACP or a direct API): Markdown, double-click / Copy Markdown of the raw source, streaming status, Regenerate; `↑`/`↓` prompt recall | `ChatAssistantReply`, `ChatPromptHistory`, `.chatTextScale(_:)` | BobukUI |
 | App ↔ command-line companion IPC | `MessagePortServer`, `MessagePortClient` (`sendTimeout`, `waitForServer(keepWaiting:)`) | BobukCore |
 | The real `.app`, version, resource bundles without `Bundle.module` (also under `swift test`) | `AppBundle` | BobukCore |
-| Logging | `BobukLog.logger("category")` | BobukCore |
+| Logging | `BobukLog.logger("category")`, `subsystem:` for a helper or a command-line tool | BobukCore |
 | An app in several languages: English in the code, plural forms, one check for missing translations | `Phrase`, `Speech(bundle:)`, `AppLanguage`, `Scripts/release/localize.py` | BobukCore / scripts |
-| Sizes and time spans in words (64.2 GB, 7 months; 64,2 ГБ, 7 месяцев) | `Amount.size(_:)`, `Amount.span(days:)` | BobukCore |
+| Sizes and time spans in words (64.2 GB, 7 months; 64,2 ГБ, 7 месяцев) | `Amount.size(_:)` (decimal, as Finder counts disks; not for memory), `Amount.span(days:)` | BobukCore |
 | The menu bar with the standard items, translated | `MainMenu(app:target:settings:)`, `file`, `edit`, `view`, `menu`, `window`, `install()` | BobukUI |
 | Sparkle or Homebrew updates, the brew progress window (asks to `brew trust` the cask when Homebrew refuses it) | `UpdateService.detect(app:makeSparkle:)`, `HomebrewLaunch`, `HomebrewTrust` | BobukUpdates |
 | Which Homebrew cask owns an installed app, without knowing the cask: confirmed, absent, ambiguous or unavailable | `HomebrewDetection.owner(of:prefixes:)` → `HomebrewOwner`, `HomebrewCheckProblem` | BobukCore |
@@ -164,7 +167,8 @@ read-only for you: a changed file there fails the checks.
 Apps migrate one after another. Until then `Vendor/BobukKit` works as before:
 `Scripts/update_bobukkit.sh [--check] [ref]` copies or compares the snapshot, listed in
 `MANIFEST.sha256` and marked by `.bobukkit-vendor`; `Vendor/BobukKit/Scripts/check-vendor.sh`
-verifies it and runs the kit tests. `consumers.txt` paths are relative to this checkout.
+verifies it and runs the kit tests. `consumers.txt` names the six apps of the kit, each once, by paths relative
+to this checkout; `Scripts/test_sync.sh consumer` fails when the list changes without its test.
 
 When something fails, see "Recovery" in `ReleaseKit/release/README.md`.
 

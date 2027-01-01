@@ -82,4 +82,10 @@ public struct AppPaths: Sendable, Equatable {
         if let override { return override.deletingLastPathComponent().appendingPathComponent(override.lastPathComponent + suffix) }
         return file(configFileName + suffix)
     }
+
+    /// `path` for people to read, with `~` for the home folder: `~/.config/ting/config.json`. For a home
+    /// folder of your own (a demo, a test); for the real one `NSString.abbreviatingWithTildeInPath` does the same.
+    public static func abbreviated(_ path: String, home: String) -> String {
+        path == home ? "~" : path.hasPrefix(home + "/") ? "~" + path.dropFirst(home.count) : path
+    }
 }

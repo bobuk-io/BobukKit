@@ -187,6 +187,7 @@ Key `ChromeWindow` rules:
 - `ChromeWindow(theme:)` automatically calls `bindTheme(theme)`, keeping `chromeStyle`, `accentBar`, `strip`, `separator`, and `appearance` live-synced.
 - If the app's File menu handles ⌘W (e.g., hiding vs closing), set `closesOnCommandW = false`. If hosting a `WKWebView` with a live Edit menu, set `routesEditCommands = false`.
 - Inside SwiftUI content that needs to close its own window, attach `.windowReference(ref)` and call `ref.close()`.
+- `HostedWindowController` is the window's delegate and its content is new after each close. Pass `releasesContentOnClose: false` to keep the state of the content; subclass it when menu actions must reach the controller through the responder chain.
 
 ### The menu bar (`MainMenu`)
 
@@ -341,6 +342,15 @@ Useful picker helpers:
 - `.disclosureGroupStyle(.fullRow)` on a `DisclosureGroup`: a click anywhere in the header row opens and closes it. The automatic macOS style reacts only to the chevron. The theme settings use it for `More colors`.
 - `GlyphButton(.close, label: "Dismiss", help: "Dismiss", palette: palette) { ... }` for inline icon actions.
 - `ToastController(theme: .shared)` for transient top-of-screen messages (see below).
+
+### Rows that wrap (`FlowLayout`)
+
+```swift
+FlowLayout(spacing: 8, lineSpacing: 6) { ForEach(apps) { AppTile($0) } }   // lineSpacing is `spacing` by default
+```
+
+A whole view goes to the next row when it does not fit; `ShortcutFooter` wraps its hints with it. Multiply the spacing by
+`panelTextScale` yourself. `FlowLayout.frames(sizes:width:spacing:lineSpacing:)` is the same geometry without a window.
 
 ### Icons from data (`IconSource` + `IconView`)
 
@@ -519,7 +529,8 @@ let store = JSONFileStore<MyConfig>(url: paths.config, policy: .refuseWrites) { 
 switch store.load() {
 case .loaded(let config): ...
 case .missing(let fallback): ...
-case .corrupt(let error): ... // refuses to overwrite user's corrupt file
+case .unreadable(let error): ...          // .refuseWrites: the file stays, `save` throws until the person repairs it
+case .recovered(let fallback, let backup): ... // .backUp: the corrupt file was moved to `backup` at load
 }
 try store.save(config) // atomic, refuses symlinks via SafeFile.write
 let lock = try FileLock(url: paths.file("app.lock"), nonblocking: true)
@@ -528,15 +539,51 @@ let lock = try FileLock(url: paths.file("app.lock"), nonblocking: true)
 ### System utilities
 
 - **Keychain:** `let item = KeychainItem(service: "io.bobuk.myapp.v1", account: "token")`; `try item.write(secret)`, `try item.readString()`, `try item.readCodable(Creds.self)`.
-- **File watching:** `let watcher = FileWatcher(url: paths.config) { reload() }` (or `FileWatcher(folder:)`). Handles atomic saves; call `watcher.stop()` on teardown.
+- **File watching:** `let watcher = FileWatcher(url: paths.config) { reload() }` (or `FileWatcher(folder:)`). Handles atomic saves; call `watcher.stop()` on teardown. For a folder that appears later see "Does it really fit?".
 - **Launch at login:** `LoginItem.isEnabled`, `try LoginItem.set(true)`.
 - **Accessibility:** `AccessibilityPermission.isTrusted`, `AccessibilityPermission.openSettings()`.
 - **App activation:** `AppActivation.activate()` (never `NSApp.activate(ignoringOtherApps: true)`), `AppActivation.becomeAccessory()`.
 - **Bundled resources:** `AppBundle.resourceBundle(named: "MyApp_MyApp")` — **never** use `Bundle.module` (crashes when moved into `Contents/Resources` of a packaged `.app`!).
-- **Logging:** `let log = BobukLog.logger("app")`.
-- **Subprocess with timeout & output cap:** `let outcome = await ChildProcess.run(ChildProcessRequest(executable: "/usr/bin/env", arguments: ["python3", "..."], timeLimit: 30))`.
+- **Logging:** `let log = BobukLog.logger("app")`; the subsystem is the bundle identifier. A helper or a command-line tool passes `subsystem:` itself.
+- **Subprocess with timeout & output cap:** `let outcome = await ChildProcess.run(ChildProcessRequest(executable: "/usr/bin/env", arguments: ["python3", "..."], timeLimit: 30))`. `environment` is empty by default: pass `ProcessInfo.processInfo.environment` to inherit it.
+- **The same in a synchronous callback** (a command-line tool, a handler that must return): `ChildProcess.runBlocking(request, cancel: ChildProcessCancel())`. It blocks its thread, so never on the main thread of an app with windows. `timeLimit: .infinity` waits as `Process.waitUntilExit()` does; `.notStarted` is a program that could not start.
+- **A shell command for someone else to run** (a hook, a prompt, a plan to copy): `ShellWord.quoted(path)`. Your own programs need no shell and no quoting: pass `arguments`.
+- **A path for people to read:** `AppPaths.abbreviated(path, home: home)` → `~/Library/Logs` with the home folder you pass (a demo, a test, a scan of another home).
 - **Supervising child groups:** By default each child starts a new session. A supervisor already in an isolated session without a controlling terminal can set `request.inheritSession = true` before calling `ChildProcess.run`. The child stays in that session and leads a new process group. Cancellation and timeout still stop that group independently. If the supervisor crashes, its surviving parent must clean up the remaining process groups in that session.
 - **App ↔ CLI IPC:** `MessagePortServer(name: MessagePortServer.name(prefix: "io.bobuk.myapp")) { id, data in ... }` and `MessagePortClient.send(data, to: name)`.
+
+### Does it really fit?
+
+Compare these before you replace code of an app. Where the behavior differs and matters, keep the app's code.
+
+| Component | What it does | When it does not fit |
+| --- | --- | --- |
+| `FileWatcher(folder:)` | The folder and the files directly in it; the folder must exist when it starts | Subfolders, and a folder that is created, removed or replaced later: combine watchers, see below |
+| `JSONFileStore` | One of two corrupt-file policies, pretty JSON with sorted keys, mode 0600 for a new file, `SafeFile` refuses symbolic links | A file that people keep as a symbolic link; "a corrupt file stays until the next change and is then replaced"; a size limit |
+| `Amount.size` | Decimal units: 52 428 800 bytes are 52.4 MB | Memory, where the same number is 50 MB: `ByteCountFormatter` with `.memory` |
+| `HostedWindowController` | Creates the window once, remembers the frame, releases the content on close. `releasesContentOnClose: false` keeps its state; `show(activate:)` activates with `AppActivation` | A window that hides instead of closing, returns to the previous app or leaves full screen first |
+| `ChildProcess` | Runs to the end, collects the output, then stops everything left in the process group | A helper that must outlive the app, a long-lived two-way process, a program that needs a terminal |
+| `KeychainItem` | One item by service **and** account | A lookup by service alone |
+| `IconView(.file(path:), size:)` | Loads in the background, shows a neutral sign for a missing file | An icon that must be there in the same frame (a menu, a drag image) |
+
+A folder that may not exist yet, with a subfolder (`libs`), is three watchers. The one of the folder's URL reports
+every change of the parent, so look at the folder's identity and replace the inner two only when it changed:
+
+```swift
+parentWatcher = FileWatcher(url: folder) { [weak self] in self?.folderMayHaveChanged() }
+
+func folderMayHaveChanged() {
+    let now = (try? FileManager.default.attributesOfItem(atPath: folder.path))?[.systemFileNumber] as? Int
+    guard now != identity else { return }
+    identity = now
+    filesWatcher = now == nil ? nil : FileWatcher(folder: folder) { [weak self] in self?.reload() }
+    libsWatcher = now == nil ? nil : FileWatcher(url: folder.appendingPathComponent("libs")) { [weak self] in self?.reload() }
+    reload()
+}
+```
+
+Call `folderMayHaveChanged()` once at the start. `FileWatcher(url:)` of `libs` reports that it comes and goes and that
+files in it are added or removed; to see edits inside its files, give it a `FileWatcher(folder:)` in the same way.
 
 ### Who owns an app and its files (`HomebrewDetection.owner` + `ApplicationOwnership`)
 

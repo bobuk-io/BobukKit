@@ -301,3 +301,21 @@ import Testing
         #expect(AppearanceChoice.stored(in: suite, key: "theme") == .light)
     }
 }
+
+@MainActor @Suite struct FlowLayoutTests {
+    /// Three 50 pt tiles in 120 pt: two in the first row; one that is too wide gets the width of the row.
+    @Test func wrapsWholeViewsAndKeepsAWideOneInside() {
+        _ = NSApplication.shared
+        func size(_ width: CGFloat, _ tiles: [CGFloat]) -> CGSize {
+            NSHostingView(rootView: FlowLayout(spacing: 10, lineSpacing: 4) {
+                ForEach(tiles.indices, id: \.self) { Color.red.frame(maxWidth: tiles[$0]).frame(idealWidth: tiles[$0]).frame(height: 20) }
+            }.frame(width: width)).fittingSize
+        }
+        #expect(size(120, [50, 50, 50]) == CGSize(width: 120, height: 44))
+        #expect(size(170, [50, 50, 50]) == CGSize(width: 170, height: 20))
+        #expect(size(120, [300, 50]) == CGSize(width: 120, height: 44))
+        #expect(FlowLayout.frames(sizes: [CGSize(width: 50, height: 20), CGSize(width: 80, height: 10), CGSize(width: 20, height: 30)],
+                                  width: 120, spacing: 10, lineSpacing: 4)
+            == [CGRect(x: 0, y: 0, width: 50, height: 20), CGRect(x: 0, y: 24, width: 80, height: 10), CGRect(x: 90, y: 24, width: 20, height: 30)])
+    }
+}

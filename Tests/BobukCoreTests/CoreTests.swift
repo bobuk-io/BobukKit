@@ -54,6 +54,12 @@ import Testing
         let empty = AppPaths(supportFolder: "Ting", overrideVariable: "TING_CONFIG", environment: ["TING_CONFIG": ""], home: home)
         #expect(!empty.isIsolated)
     }
+
+    @Test func abbreviatesOnlyPathsInTheGivenHome() {
+        #expect(AppPaths.abbreviated("/Users/demo/.config/x.json", home: "/Users/demo") == "~/.config/x.json")
+        #expect(AppPaths.abbreviated("/Users/demo", home: "/Users/demo") == "~")
+        #expect(AppPaths.abbreviated("/Users/demo2/x", home: "/Users/demo") == "/Users/demo2/x")
+    }
 }
 
 @Suite(.serialized) struct SafeFileTests {
@@ -272,6 +278,23 @@ import Testing
         #expect(loud.stdoutCut)
         let missing = await ChildProcess.run(ChildProcessRequest(executable: "/nonexistent", timeLimit: 1))
         guard case .notStarted = missing.end else { Issue.record("expected notStarted"); return }
+    }
+
+    /// The way of a synchronous callback that waited for `Process` with no time limit.
+    @Test func blockingRunWithoutATimeLimit() {
+        let outcome = ChildProcess.runBlocking(ChildProcessRequest(executable: "/bin/sh", arguments: ["-c", "sleep 0.1; exit 4"],
+                                                                   timeLimit: .infinity), cancel: ChildProcessCancel())
+        #expect(outcome.end == .exited(4))
+    }
+}
+
+@Suite struct ShellWordTests {
+    /// A real shell reads every word back unchanged and expands nothing.
+    @Test func theShellReadsTheSameWord() async {
+        let words = ["", "plain", "two words", "it's", "''", "$HOME `id` $(id) \\ \"x\" *", "line\nline"]
+        let script = "printf '%s\\0' " + words.map(ShellWord.quoted).joined(separator: " ")
+        let outcome = await ChildProcess.run(ChildProcessRequest(executable: "/bin/sh", arguments: ["-c", script], timeLimit: 5))
+        #expect(outcome.stdoutText == words.map { $0 + "\0" }.joined())
     }
 }
 
