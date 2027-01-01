@@ -66,6 +66,8 @@ package: `.build/checkouts/BobukKit/` (`Vendor/BobukKit/` before the app's migra
 | Sizes and time spans in words (64.2 GB, 7 months; 64,2 ГБ, 7 месяцев) | `Amount.size(_:)`, `Amount.span(days:)` | BobukCore |
 | The menu bar with the standard items, translated | `MainMenu(app:target:settings:)`, `file`, `edit`, `view`, `menu`, `window`, `install()` | BobukUI |
 | Sparkle or Homebrew updates, the brew progress window (asks to `brew trust` the cask when Homebrew refuses it) | `UpdateService.detect(app:makeSparkle:)`, `HomebrewLaunch`, `HomebrewTrust` | BobukUpdates |
+| Which Homebrew cask owns an installed app, without knowing the cask: confirmed, absent, ambiguous or unavailable | `HomebrewDetection.owner(of:prefixes:)` → `HomebrewOwner`, `HomebrewCheckProblem` | BobukCore |
+| Which files in `~/Library` belong to one app, with evidence, rejected look-alikes and unknowns (read-only) | `ApplicationOwnership.files(of:inventory:home:)`, `InstalledApplication.read(_:)`, `ApplicationInventory` | BobukCore |
 | Test folders, fake executables and `.app` bundles, isolated defaults | `TemporaryDirectory`, `IsolatedDefaults`, `VersionFile` | BobukTestSupport |
 | Signing, notarization, GitHub release with the appcast, cask, site deploy; version bump with `prepare.sh` | `ReleaseKit/` (copied to `Scripts/release`) | scripts |
 

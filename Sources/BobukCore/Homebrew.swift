@@ -3,11 +3,12 @@
 // From Ting and Splash Finish, which had identical copies apart from the names.
 import Foundation
 
-/// One app's cask in the bobuk-io tap.
+/// One app's cask, in the bobuk-io tap unless `tap` says otherwise.
 public struct HomebrewCask: Equatable, Sendable {
     /// Cask name, such as `ting` or `splash-finish`.
     public var name: String
-    /// Fully qualified token, such as `bobuk-io/tap/ting`.
+    /// Fully qualified token, such as `bobuk-io/tap/ting`. In a cask that `HomebrewDetection.owner`
+    /// found without a receipt it is the name alone, which `brew` takes for an installed cask too.
     public var tap: String
     /// The bundle the cask installs, such as `Ting.app` or `Splash Finish.app`.
     public var appBundleName: String
@@ -40,6 +41,30 @@ public struct HomebrewInstall: Equatable, Sendable {
     public var brew: URL { prefix.appendingPathComponent("bin/brew") }
     /// `<prefix>/Caskroom/<cask>`.
     public var caskroom: URL { prefix.appendingPathComponent("Caskroom/\(cask.name)") }
+}
+
+/// Which cask an installed app belongs to, found without knowing the name of the cask.
+public enum HomebrewOwner: Equatable, Sendable {
+    /// One cask has a record of exactly this app, and its prefix has a runnable `brew`.
+    case confirmed(HomebrewInstall)
+    /// Every prefix was read, and no cask has or names this app.
+    case absent
+    /// Several casks or prefixes have a record of this app.
+    case ambiguous([HomebrewInstall])
+    /// Not known, for these reasons. Never read it as `absent`. Empty when there was no prefix to check.
+    case unavailable([HomebrewCheckProblem])
+}
+
+public enum HomebrewCheckProblem: Equatable, Sendable {
+    /// The app, a folder of the Caskroom or the metadata of a cask cannot be read.
+    case unreadable(URL)
+    /// The record is there, but its prefix has no runnable `brew`.
+    case noBrew(HomebrewInstall)
+    /// The app is inside a folder or another app that this cask installed as a whole.
+    case insideCaskItem(cask: String, record: URL)
+    /// The cask has no link to an installed app (it ran an installer, or an upgrade broke off), and
+    /// its metadata names this app's path, file name or bundle identifier.
+    case namedByCask(cask: String, prefix: URL)
 }
 
 public enum HomebrewDetection {
@@ -87,6 +112,144 @@ public enum HomebrewDetection {
             found.append(HomebrewInstall(prefix: prefix, record: match, app: bundle.standardizedFileURL, cask: cask))
         }
         return found.count == 1 ? found[0] : nil
+    }
+
+    /// The cask that owns the app at exactly this path, whatever its name and tap are. It only reads
+    /// the Caskrooms and never runs `brew`. An app with the same name elsewhere is no evidence.
+    ///
+    /// Any problem makes the whole answer `.unavailable`, except when two records already disagree.
+    public static func owner(of bundle: URL, prefixes: [URL], fileManager: FileManager = .default) -> HomebrewOwner {
+        guard let identity = identity(bundle, fileManager) else { return .unavailable([.unreadable(bundle)]) }
+        guard !prefixes.isEmpty else { return .unavailable([]) }
+        let target = Target(bundle: bundle.standardizedFileURL, path: resolved(bundle), identity: identity)
+        var found: [HomebrewInstall] = [], problems: [HomebrewCheckProblem] = [], seen = Set<String>()
+        for prefix in prefixes {
+            let caskroom = prefix.appendingPathComponent("Caskroom")
+            guard seen.insert(resolved(caskroom)).inserted else { continue }
+            switch fileManager.entries(of: caskroom.path) {
+            case .missing: continue
+            case .unreadable: problems.append(.unreadable(caskroom))
+            case .found(let names):
+                for name in names where !name.hasPrefix(".") {
+                    // A linked folder is the old name of a renamed cask.
+                    switch fileManager.kind(of: caskroom.appendingPathComponent(name).path) {
+                    case .found(.typeDirectory): break
+                    case .unreadable: problems.append(.unreadable(caskroom.appendingPathComponent(name))); continue
+                    case .found, .missing: continue
+                    }
+                    if let install = record(of: target, cask: name, prefix: prefix, problems: &problems, fileManager) {
+                        found.append(install)
+                    }
+                }
+            }
+        }
+        if found.count > 1 { return .ambiguous(found) }
+        if let install = found.first, !fileManager.isExecutableFile(atPath: install.brew.path) { problems.append(.noBrew(install)) }
+        guard problems.isEmpty else { return .unavailable(problems) }
+        return found.first.map(HomebrewOwner.confirmed) ?? .absent
+    }
+
+    private struct Target {
+        let bundle: URL
+        let path: String
+        let identity: [Int]
+    }
+
+    /// Looks through the versions of one cask. Homebrew leaves a link where the app was unpacked, and
+    /// that may be a folder deep in the version.
+    private static func record(of target: Target, cask: String, prefix: URL, problems: inout [HomebrewCheckProblem],
+                               _ fileManager: FileManager) -> HomebrewInstall? {
+        let root = prefix.appendingPathComponent("Caskroom/\(cask)")
+        var match: URL?, hasLink = false, folders = [root]
+        while let folder = folders.popLast() {
+            guard case .found(let names) = fileManager.entries(of: folder.path) else {
+                problems.append(.unreadable(folder))
+                continue
+            }
+            for name in names where !name.hasPrefix(".") {
+                let entry = folder.appendingPathComponent(name), isApp = name.hasSuffix(".app")
+                switch fileManager.kind(of: entry.path) {
+                case .found(.typeSymbolicLink): hasLink = hasLink || isApp
+                case .found(.typeDirectory):
+                    if !isApp { folders.append(entry); continue }
+                case .unreadable: problems.append(.unreadable(entry)); continue
+                case .found, .missing: continue
+                }
+                if isApp, identity(entry, fileManager) == target.identity {
+                    if match.map({ $0.path < entry.path }) ?? true { match = entry }
+                } else if covers(resolved(entry), target.path) {
+                    problems.append(.insideCaskItem(cask: cask, record: entry))
+                }
+            }
+        }
+        if let match {
+            let tap = tap(root, fileManager).map { "\($0)/\(cask)" } ?? cask
+            return HomebrewInstall(prefix: prefix, record: match, app: target.bundle,
+                                   cask: HomebrewCask(name: cask, tap: tap, appBundleName: match.lastPathComponent))
+        }
+        if !hasLink, names(target, in: root, problems: &problems, fileManager) {
+            problems.append(.namedByCask(cask: cask, prefix: prefix))
+        }
+        return nil
+    }
+
+    /// True when the record is a folder above the app. Disk images carry a link to `/Applications`,
+    /// which says nothing about the apps there.
+    private static func covers(_ record: String, _ path: String) -> Bool {
+        path.hasPrefix(record + "/") && (record as NSString).lastPathComponent != "Applications"
+    }
+
+    private static func receipt(_ root: URL) -> URL { root.appendingPathComponent(".metadata/INSTALL_RECEIPT.json") }
+
+    /// `homebrew/cask` or `someone/tap` from the receipt. Casks from before the receipts have none.
+    private static func tap(_ root: URL, _ fileManager: FileManager) -> String? {
+        guard case .found(let data) = fileManager.bytes(at: receipt(root).path),
+              let receipt = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let tap = (receipt["source"] as? [String: Any])?["tap"] as? String,
+              tap.range(of: #"^[A-Za-z0-9_][\w.-]*/[A-Za-z0-9_][\w.-]*$"#, options: .regularExpression) != nil else { return nil }
+        return tap
+    }
+
+    /// Whether the metadata of a cask has the app's path, file name or bundle identifier as a whole string.
+    private static func names(_ target: Target, in root: URL, problems: inout [HomebrewCheckProblem],
+                              _ fileManager: FileManager) -> Bool {
+        var words = [target.bundle.path, target.path, target.bundle.lastPathComponent]
+        switch InstalledApplication.read(target.bundle, fileManager: fileManager).identity {
+        case .identifier(let identifier): words.append(identifier)
+        case .none: break
+        case .unreadable: problems.append(.unreadable(target.bundle))
+        }
+        // The receipt, and `.metadata/<version>/<time>/Casks/<cask>.json` or `.rb`.
+        var files = [receipt(root)], folders = [(root.appendingPathComponent(".metadata"), 0)]
+        while let (folder, depth) = folders.popLast() {
+            switch fileManager.entries(of: folder.path) {
+            case .missing: continue
+            case .unreadable: problems.append(.unreadable(folder))
+            case .found(let names):
+                let entries = names.map(folder.appendingPathComponent)
+                if depth == 3 { files += entries } else {
+                    folders += entries.filter { if case .found(.typeDirectory) = fileManager.kind(of: $0.path) { true } else { false } }
+                        .map { ($0, depth + 1) }
+                }
+            }
+        }
+        for file in files {
+            switch fileManager.bytes(at: file.path) {
+            case .missing: continue
+            case .unreadable: problems.append(.unreadable(file))
+            case .found(let data):
+                let text = String(decoding: data, as: UTF8.self)
+                if words.contains(where: { text.contains("\"\($0)\"") }) { return true }
+            }
+        }
+        return false
+    }
+
+    /// Volume and file number behind the links: the same app, however its path is written.
+    private static func identity(_ url: URL, _ fileManager: FileManager) -> [Int]? {
+        guard let attributes = try? fileManager.attributesOfItem(atPath: resolved(url)),
+              let volume = attributes[.systemNumber] as? Int, let file = attributes[.systemFileNumber] as? Int else { return nil }
+        return [volume, file]
     }
 
     private static func resolved(_ url: URL) -> String {

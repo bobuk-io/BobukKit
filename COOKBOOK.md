@@ -538,6 +538,50 @@ let lock = try FileLock(url: paths.file("app.lock"), nonblocking: true)
 - **Supervising child groups:** By default each child starts a new session. A supervisor already in an isolated session without a controlling terminal can set `request.inheritSession = true` before calling `ChildProcess.run`. The child stays in that session and leads a new process group. Cancellation and timeout still stop that group independently. If the supervisor crashes, its surviving parent must clean up the remaining process groups in that session.
 - **App ↔ CLI IPC:** `MessagePortServer(name: MessagePortServer.name(prefix: "io.bobuk.myapp")) { id, data in ... }` and `MessagePortClient.send(data, to: name)`.
 
+### Who owns an app and its files (`HomebrewDetection.owner` + `ApplicationOwnership`)
+
+Both only read. Nothing here runs `brew`, moves a file or decides what to remove: that is the app's.
+Call them off the main thread; they take tenths of a second for one app.
+
+```swift
+let prefixes = HomebrewDetection.prefixes(environment: ProcessInfo.processInfo.environment)
+switch HomebrewDetection.owner(of: appURL, prefixes: prefixes) {
+case .confirmed(let install): ... // install.brew, install.prefix, install.cask.name, install.cask.tap
+case .absent: ...                 // every prefix was read; no cask has or names this app
+case .ambiguous(let installs): ...// two casks or two prefixes claim it
+case .unavailable(let problems): ... // not known; never treat it as .absent
+}
+```
+
+- The evidence is a Caskroom record that leads to exactly this app. Another app with the same name is none.
+- `install.cask.tap` comes from Homebrew's receipt (`homebrew/cask/iterm2`, `someone/tap/tool`). Without a
+  readable receipt it is the bare cask name, never a guessed tap. `install.brew` is the `brew` of the owning prefix.
+- `.namedByCask`: the cask ran a `.pkg` installer, so the Caskroom has no link to the app, but its metadata
+  names it. A cask of this kind whose metadata does not name the app at all cannot be seen: it gives `.absent`.
+- An updater that knows its own cask keeps using `install(of:cask:prefixes:)`; its rules are unchanged.
+
+```swift
+let app = InstalledApplication.read(appURL)
+let inventory = ApplicationInventory(applications: everyAppURL.map { .read($0) },
+                                     isComplete: everyFolderWasReadable) // false: nothing is called owned
+let files = ApplicationOwnership.files(of: app, inventory: inventory, home: home)
+files.owned     // url, location, identifier, evidence (.name or .containerMetadata)
+files.rejected  // .sharedWith, .belongsTo, .sharedContainer, .containerOf, .symbolicLink
+files.unknown   // .similarIdentifier, .unreadable, .unverifiedInventory, .noIdentifier, …
+```
+
+- It looks only in Application Support, Caches, Logs, Preferences (with `ByHost`), Containers and Saved
+  Application State of `home/Library`, only at their direct entries, and follows no link below `home`.
+- A file is owned when its name or its container metadata is exactly the identifier (in any letter case) of the app, or of an
+  extension or helper inside it that continues that identifier. A folder with the display name is not mentioned.
+- Put **every** copy into the inventory, also those in `~/Applications` and on other volumes: a second copy
+  with the same identifier moves the files to `rejected`. One app with damaged metadata moves them to `unknown`.
+- The list is never complete. Say "found", never "all files" or "no traces left". Check each file again
+  right before you change it: the answer is as old as the call.
+- macOS may ask the person before an app reads the containers of other apps. A refusal gives `.unreadable`
+  or `.unidentifiedContainers`, not an empty answer.
+- Tests give a temporary `home`, temporary prefixes and a `FileManager` subclass that refuses some paths.
+
 ### Several languages (`Phrase` + `Speech` + `localize.py`)
 
 English is what the code says; it is also the key. The app declares its languages in `Scripts/Info.extra.plist`
